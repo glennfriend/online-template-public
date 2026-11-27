@@ -71,6 +71,11 @@ h1 { font-size: 24px; margin: 0 0 4px; }
 }
 .copy.done { background: var(--accent); color: #fff; border-color: var(--accent); }
 pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space: pre; tab-size: 12; }
+/* TSV 顯示成表格讓欄位對齊; 複製按鈕仍複製原始 TSV 文字 */
+.tsv-wrap { overflow-x: auto; }
+.tsv { border-collapse: collapse; font: 13px/1.8 var(--font-data); white-space: nowrap; }
+.tsv td { padding: 0 20px 0 0; vertical-align: top; }
+.tsv td:last-child { padding-right: 0; }
 
 .sources { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .sources h2 { font-size: 14px; margin: 0 0 6px; color: var(--ink); }
@@ -362,8 +367,9 @@ pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space:
   const sorter = dir => (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) * dir || a.order - b.order;
 
   const FORMATS = {
-    // TSV (日期 \t 星期 \t 說明), 逐日展開, 貼 Google Sheets 自動分欄. 連假第一天完整說明, 之後只寫名稱
-    tsv(evs, dir, withRegion) {
+    // TSV (日期 \t 星期 \t 類別 \t 說明 \t 種類), 逐日展開, 貼 Google Sheets 自動分欄. 連假第一天完整說明, 之後只寫名稱
+    // 類別: 假期 = "{地區}假期" (例: 台灣假期), 資訊日 = "{地區}非假日"; 種類: 假期 = "public holiday", 資訊日 = "event"
+    tsv(evs, dir) {
       const rows = [];
       evs.forEach(e => {
         const n = isInfo(e) ? 1 : e.days;
@@ -371,7 +377,9 @@ pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space:
           const text = i > 0 ? e.name
             : isInfo(e) ? noted(e)
             : noted(e) + " 放假" + cn(e.days) + "天";
-          rows.push({ date: iso(day(e.date, i)), order: e.order, line: [iso(day(e.date, i)), wd(day(e.date, i)), prefixOf(e, withRegion) + text].join("\t") });
+          const kind = e.region + (isInfo(e) ? "非假日" : "假期");
+          const type = isInfo(e) ? "event" : "public holiday";
+          rows.push({ date: iso(day(e.date, i)), order: e.order, line: [iso(day(e.date, i)), wd(day(e.date, i)), kind, text, type].join("\t") });
         }
       });
       return rows.sort(sorter(dir)).map(r => r.line).join("\n");
@@ -410,16 +418,16 @@ pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space:
 
   // 分頁: 每個分頁由哪些區塊組成
   const TABS = [
-    { id: "tsv", label: "TSV (貼 Google Sheets)", blocks: dir => [
-        ["合併 (全部地區)", FORMATS.tsv(M.events, dir, true)],
-        ...M.regions.map(name => [name, FORMATS.tsv(M.events.filter(e => e.region === name), dir, false)])
+    { id: "tsv", label: "TSV (貼 Google Sheets)", view: "table", blocks: dir => [
+        ["合併 (全部地區)", FORMATS.tsv(M.events, dir)],
+        ...M.regions.map(name => [name, FORMATS.tsv(M.events.filter(e => e.region === name), dir)])
       ] },
     { id: "calendar", label: "純文字 calendar", blocks: dir => [["全部", FORMATS.calendar(M.events, dir)]] },
     { id: "markdown", label: "Markdown", blocks: dir => [["Markdown table", FORMATS.markdown(M.events, dir)]] }
   ];
   const SORTS = [{ dir: 1, label: "小到大" }, { dir: -1, label: "大到小" }];
 
-  const state = { tab: TABS[0].id, dir: 1 };
+  const state = { tab: TABS[0].id, dir: -1 };
   const actions = {
     setTab(id) { state.tab = id; render(); },
     setSort(dir) { state.dir = dir; render(); }
@@ -434,6 +442,18 @@ pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space:
     }
     btn.classList.add("done"); btn.textContent = "已複製 ✓";
     setTimeout(() => { btn.classList.remove("done"); btn.textContent = "複製"; }, 1500);
+  }
+
+  // TSV 文字 -> 表格 (只負責顯示, 複製用的仍是原始文字)
+  function tsvTable(text) {
+    const table = el("table", "tsv");
+    text.split("\n").forEach(line => {
+      const tr = el("tr");
+      line.split("\t").forEach(cell => tr.appendChild(el("td", null, cell)));
+      table.appendChild(tr);
+    });
+    const wrap = el("div", "tsv-wrap"); wrap.appendChild(table);
+    return wrap;
   }
 
   // 一組互斥按鈕 (分頁 / 排序 共用)
@@ -468,7 +488,7 @@ pre { margin: 0; overflow-x: auto; font: 13px/1.8 var(--font-data); white-space:
           const btn = el("button", "copy", "複製");
           btn.addEventListener("click", () => copyText(text, btn));
           h.appendChild(btn);
-          b.append(h, el("pre", null, text));
+          b.append(h, tab.view === "table" ? tsvTable(text) : el("pre", null, text));
           return b;
         }));
       } },
