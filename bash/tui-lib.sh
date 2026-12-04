@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# >>> tui-lib v1.1.0 >>>
+# >>> tui-lib v2.0.0 >>>
 # CHANGELOG
+# 2.0.0: 選用元件移至獨立模組. 使用這些元件的 app 必須額外載入模組.
 # 1.1.0: 檔案預覽、表格、多選、背景進度與底部確認.
 # 1.0.0: 分頁、列表、文字窗格與變更列繪圖.
 # 公開 API 的參數與回傳值見 README.md.
@@ -18,29 +19,34 @@
 
 if [[ ${BASH_SOURCE[0]} != "$0" && ${_TUI_LIB_LOADED-} == 1 ]]; then return 0; fi
 
-TUI_LIB_VERSION=1.1.0
+TUI_LIB_VERSION=2.0.0
 declare -ga TABS=()
 declare -gA TUI_TAB_LABELS=()
 
-tui_require() {
+_tui_version_matches() {
     local LC_ALL=C __version_major=${TUI_LIB_VERSION%%.*} __version_minor=0
-    local __required_major __required_minor
-    if [[ ! ${1-} =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$ ]]; then
-        printf 'tui-lib: 請以 major 或 major.minor 指定最低版本. 目前 lib 為 %s.\n' "$TUI_LIB_VERSION" >&2
-        exit 1
-    fi
-    __required_major=${BASH_REMATCH[1]} __required_minor=${BASH_REMATCH[3]:-0}
+    local __required_major=${1%%.*} __required_minor=0
+    if [[ $1 == *.* ]]; then __required_minor=${1#*.}; fi
+    case $__required_major in ''|*[!0-9]*|0?*) return 2 ;; esac
+    case $__required_minor in ''|*[!0-9]*|0?*) return 2 ;; esac
     if [[ $TUI_LIB_VERSION == *.* ]]; then
         __version_minor=${TUI_LIB_VERSION#*.}
         __version_minor=${__version_minor%%.*}
     fi
-    if [[ $__version_major != "$__required_major" ]] ||
-        (( ${#__version_minor} < ${#__required_minor} )) ||
-        { (( ${#__version_minor} == ${#__required_minor} )) && [[ $__version_minor < $__required_minor ]]; }; then
-        printf 'tui-lib: lib 版本 %s, app 需要最低版本 %s (主版必須相同).\n' \
-            "$TUI_LIB_VERSION" "$1" >&2
-        exit 1
-    fi
+    [[ $__version_major == "$__required_major" ]] &&
+        { (( ${#__version_minor} > ${#__required_minor} )) ||
+          { (( ${#__version_minor} == ${#__required_minor} )) && [[ ! $__version_minor < $__required_minor ]]; }; }
+}
+
+tui_require() {
+    local __version_status=0
+    _tui_version_matches "${1-}" || __version_status=$?
+    case $__version_status in
+        0) return 0 ;;
+        2) printf 'tui-lib: 請以 major 或 major.minor 指定最低版本. 目前 lib 為 %s.\n' "$TUI_LIB_VERSION" >&2 ;;
+        *) printf 'tui-lib: lib 版本 %s, app 需要最低版本 %s (主版必須相同).\n' "$TUI_LIB_VERSION" "$1" >&2 ;;
+    esac
+    exit 1
 }
 
 # ── config ────────────────────────────────────────────────────────────────
@@ -110,6 +116,7 @@ _TUI_CFG_ERROR_TITLE='分頁發生錯誤'
 _TUI_CFG_NO_STDERR='stderr 無內容'
 TUI_HELP_TITLE='按鍵說明'
 TUI_HELP_CLOSE='按任意鍵返回'
+_TUI_CFG_HELP_NAV='←→/hl/1-9 分頁  q 離開  Ctrl-Z 暫停'
 TUI_HELP_KEYS=(
     '↑ / k, ↓ / j        上移 / 下移'
     'PgUp / PgDn         上一頁 / 下一頁'
@@ -1079,590 +1086,13 @@ tui_view_key() {
     _TUI_VIEW_TOP[$__view_id]=$__view_pos
 }
 
-# ── widget: file ──────────────────────────────────────────────────────────
-_TUI_FILE_TAIL_BYTES=1048576
-_TUI_FILE_MAX_LINES=2000
-_TUI_FILE_MAX_CHARS=1000
-
-_tui_file_check() {
-    local path=$1
-    _TUI_FILE_REASON=''
-    if [[ -f $path ]]; then
-        if [[ -r $path ]]; then return 0; fi
-        _TUI_FILE_REASON='無法讀取 / 無權限'
-    elif [[ -d $path ]]; then _TUI_FILE_REASON='無法預覽 / 目錄'
-    elif [[ -p $path ]]; then _TUI_FILE_REASON='無法預覽 / FIFO'
-    elif [[ -b $path || -c $path ]]; then _TUI_FILE_REASON='無法預覽 / 裝置'
-    elif [[ -S $path ]]; then _TUI_FILE_REASON='無法預覽 / socket'
-    elif [[ ! -e $path ]]; then
-        local error
-        error=$(LC_ALL=C stat -L -- "$path" 2>&1) || :
-        case $error in
-            *': Permission denied') _TUI_FILE_REASON='無法讀取 / 無權限' ;;
-            *': No such file or directory'|*': Not a directory')
-                _TUI_FILE_REASON='無法讀取 / 無法找到檔案'
-                ;;
-            *) _TUI_FILE_REASON='無法讀取 / 無法取得檔案資訊' ;;
-        esac
-    else _TUI_FILE_REASON='無法預覽 / 特殊檔'
-    fi
-    return 1
-}
-
-_tui_file_size_label() {
-    local bytes=$1 scale=1 unit=0 tenths
-    local -a units=(B KB MB GB TB)
-    while (( unit < ${#units[@]} - 1 && bytes / scale >= 1000 )); do
-        unit=$((unit + 1)) scale=$((scale * 1000))
-    done
-    if (( unit == 0 )); then
-        _TUI_FILE_SIZE="$bytes B"
-    else
-        tenths=$((bytes / scale * 10 + (bytes % scale * 10 + scale / 2) / scale))
-        _TUI_FILE_SIZE="$((tenths / 10)).$((tenths % 10)) ${units[unit]}"
-    fi
-}
-
-_tui_file_tail() {
-    local -x LC_ALL=C
-    local __file_cap="1-$((4 * (_TUI_FILE_MAX_CHARS + 1)))"
-    # A zero-size regular file can generate content as it is read.
-    {
-        if (( $2 == 0 )); then
-            head -c "$_TUI_FILE_TAIL_BYTES" -- "$1"
-        else
-            tail -c "$_TUI_FILE_TAIL_BYTES" -- "$1" | head -c "$_TUI_FILE_TAIL_BYTES"
-            local -a __file_read_status=("${PIPESTATUS[@]}")
-            (( (__file_read_status[0] == 0 || __file_read_status[0] == 141) && __file_read_status[1] == 0 ))
-        fi
-    } |
-        tail -n "$_TUI_FILE_MAX_LINES" |
-        cut -b "$__file_cap" |
-        tr '\000-\011\013-\037\177' '?'
-    local -a __file_status=("${PIPESTATUS[@]}")
-    (( __file_status[0] == 0 && __file_status[1] == 0 && __file_status[2] == 0 && __file_status[3] == 0 ))
-}
-
-_tui_file_preview() {
-    local LC_ALL=C
-    local -n __file_preview_lines=$2
-    local __file_path=$1 __file_tool __file_bytes __file_sample __file_output
-    # Coreutils recognizes "-" as stdin even after --.
-    if [[ $__file_path == - ]]; then __file_path=./-; fi
-    if ! _tui_file_check "$__file_path"; then
-        __file_preview_lines=("$_TUI_FILE_REASON")
-        return
-    fi
-    for __file_tool in stat od tail head cut tr; do
-        if ! command -v "$__file_tool" >/dev/null; then
-            __file_preview_lines=("無法預覽 / 缺少 $__file_tool")
-            return
-        fi
-    done
-    if ! __file_bytes=$(LC_ALL=C stat -Lc '%s' -- "$__file_path" 2>/dev/null); then
-        _tui_file_check "$__file_path" || :
-        __file_preview_lines=("${_TUI_FILE_REASON:-無法讀取 / stat 失敗}")
-        return
-    fi
-    _tui_file_size_label "$__file_bytes"
-    if ! __file_sample=$(LC_ALL=C od -An -v -N 8192 -t x1 -- "$__file_path" 2>/dev/null); then
-        _tui_file_check "$__file_path" || :
-        __file_preview_lines=("${_TUI_FILE_REASON:-無法讀取 / od 失敗}")
-        return
-    fi
-    if (( __file_bytes == 0 )) && [[ -n $__file_sample ]]; then _TUI_FILE_SIZE='大小未知'; fi
-    if [[ $__file_sample == *' 00'* ]]; then
-        __file_preview_lines=("二進位檔 / $_TUI_FILE_SIZE" '不顯示內容')
-        return
-    fi
-    # A sentinel keeps final blank lines through command substitution.
-    if ! __file_output=$(_tui_file_tail "$__file_path" "$__file_bytes" 2>/dev/null && printf '\034'); then
-        _tui_file_check "$__file_path" || :
-        __file_preview_lines=("${_TUI_FILE_REASON:-無法讀取 / 預覽資料讀取失敗}")
-        return
-    fi
-    __file_preview_lines=()
-    __file_output=${__file_output%$'\034'}
-    if [[ -n $__file_output ]]; then
-        mapfile -t __file_preview_lines <<< "${__file_output%$'\n'}"
-        if (( __file_bytes == 0 )); then _TUI_FILE_SIZE='大小未知'; fi
-    fi
-    if [[ $_TUI_FILE_SIZE == '大小未知' ]]; then
-        __file_preview_lines=("顯示 ${#__file_preview_lines[@]} 行 / $_TUI_FILE_SIZE" "${__file_preview_lines[@]}")
-    else
-        __file_preview_lines=("顯示最後 ${#__file_preview_lines[@]} 行 / $_TUI_FILE_SIZE" "${__file_preview_lines[@]}")
-    fi
-}
-
-tui_file_read() {
-    local __file_defer=0
-    if [[ $1 == --defer ]]; then __file_defer=1; shift; fi
-    local -n __file_lines=$2
-    local __file_utf8='中'
-    if (( ${#__file_utf8} != 1 )); then
-        if ! _tui_deps_locale; then
-            __file_lines=('無法預覽 / 缺少 UTF-8 locale')
-            return 0
-        fi
-        local LC_ALL=$_TUI_LOCALE
-    fi
-    _tui_file_preview "$1" "$2"
-    if (( ! __file_defer )); then
-        local __file_i __file_text
-        for ((__file_i=1; __file_i<${#__file_lines[@]}; __file_i++)); do
-            _tui_text_prepare "${__file_lines[__file_i]}" "$_TUI_FILE_MAX_CHARS" || :
-            __file_text=${_TUI_TEXT_PLAIN//[$_TUI_CFG_UNSAFE_UNICODE]/?}
-            if (( ${#__file_text} > _TUI_FILE_MAX_CHARS )); then
-                __file_text=${__file_text:0:_TUI_FILE_MAX_CHARS-1}…
-            fi
-            __file_lines[__file_i]=$__file_text
-        done
-    fi
-    if (( $# > 2 )); then
-        shift 2
-        __file_lines=("${__file_lines[0]}" "$@" "${__file_lines[@]:1}")
-    fi
-}
-
-tui_file_render() {
-    local -n __file_lines=$6
-    local __file_w=$(($4 - 2))
-    if (( ${7:-0} )); then
-        _TUI_APP_WIDGET=file
-    elif [[ $_TUI_APP_WIDGET == list ]]; then
-        _TUI_APP_WIDGET=file-list
-    fi
-    if (( ! ${#__file_lines[@]} )); then return 0; fi
-    _tui_text_fit "${__file_lines[0]-}" "$__file_w"
-    _tui_render_put "$(($2 + 1))" "$3" "$__file_w" "$_TUI_CFG_BOLD$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-    _tui_view_render 1 "$1" "$2" "$(($3 + 1))" "$4" "$(($5 - 1))" "$6" 0 "$_TUI_FILE_MAX_CHARS"
-}
-
-# ── widget: table ─────────────────────────────────────────────────────────
-declare -gA _TUI_TABLE_HEADERS=() _TUI_TABLE_DATA=() _TUI_TABLE_LEFT=()
-declare -gA _TUI_TABLE_SORT_COL=() _TUI_TABLE_DESC=()
-
-tui_table_init() {
-    local __table_id=$1
-    local -n __table_headers=$2
-    if [[ ! $__table_id =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ ]] || (( ! ${#__table_headers[@]} )); then
-        printf '%s\n' '表格需要有效的 ID 與至少一欄標題.' >&2
-        return 2
-    fi
-    tui_list_init "$__table_id" "$3" "$4" || return
-    declare -ga "_TUI_TABLE_SORTED_$__table_id=()"
-    _TUI_TABLE_HEADERS[$__table_id]=$2 _TUI_TABLE_DATA[$__table_id]=$3
-    _TUI_TABLE_LEFT[$__table_id]=0 _TUI_TABLE_SORT_COL[$__table_id]=-1 _TUI_TABLE_DESC[$__table_id]=0
-}
-
-_tui_table_sort() {
-    local __table_id=$1 __table_col=$2 __table_desc=$3
-    local -n __table_original=${_TUI_TABLE_DATA[$__table_id]} __table_sorted=_TUI_TABLE_SORTED_$__table_id
-    local __table_tmp __table_key=$((__table_col + 1)) __table_query=${_TUI_LIST_QUERY[$__table_id]}
-    local __table_rows_name=${_TUI_TABLE_DATA[$__table_id]}
-    local -n __table_before=${_TUI_LIST_DATA[$__table_id]}
-    local __table_cursor='' __table_occurrence=0 __table_i
-    local __table_rows=${_TUI_LIST_ROWS[$__table_id]} __table_top=${_TUI_LIST_TOP[$__table_id]}
-    if tui_list_current "$__table_id"; then
-        __table_cursor=$TUI_LIST_VALUE
-        # Exact duplicates keep their relative order with GNU sort -s.
-        for ((__table_i=0; __table_i<=_TUI_LIST_INDEX; __table_i++)); do
-            if [[ ${__table_before[__table_i]} == "$__table_cursor" ]]; then
-                __table_occurrence=$((__table_occurrence + 1))
-            fi
-        done
-    fi
-    if (( __table_desc == 2 )); then
-        __table_col=-1 __table_desc=0
-        __table_sorted=()
-    else
-        local -a __table_args=(-s -z -t $'\t' -k "$__table_key,$__table_key")
-        if (( __table_desc )); then __table_args+=(-r); fi
-        _tui_deps_commands sort || return 2
-        __table_tmp=$(mktemp "${TMPDIR:-/tmp}/tui-sort.XXXXXXXX") || return 2
-        if (( ${#__table_original[@]} )) &&
-            ! (set -o pipefail; printf '%s\0' "${__table_original[@]}" |
-                LC_ALL=C sort "${__table_args[@]}" > "$__table_tmp"); then
-            rm -f -- "$__table_tmp"
-            return 2
-        fi
-        if ! mapfile -d '' -t __table_sorted < "$__table_tmp"; then
-            rm -f -- "$__table_tmp"
-            return 2
-        fi
-        rm -f -- "$__table_tmp" || return 2
-        __table_rows_name=_TUI_TABLE_SORTED_$__table_id
-    fi
-    tui_list_init "$__table_id" "$__table_rows_name" "${_TUI_LIST_MATCHES[$__table_id]}" || return
-    _tui_list_apply "$__table_id" "$__table_query" || return
-    _TUI_TABLE_SORT_COL[$__table_id]=$__table_col _TUI_TABLE_DESC[$__table_id]=$__table_desc
-    if (( __table_occurrence )); then
-        local -n __table_after=$__table_rows_name
-        _tui_list_count "$__table_id"
-        for ((__table_i=0; __table_i<_TUI_LIST_COUNT; __table_i++)); do
-            _tui_list_index "$__table_id" "$__table_i"
-            if [[ ${__table_after[_TUI_LIST_INDEX]} == "$__table_cursor" ]]; then
-                __table_occurrence=$((__table_occurrence - 1))
-                if (( ! __table_occurrence )); then
-                    _TUI_LIST_TOP[$__table_id]=$__table_top
-                    _tui_list_set_window "$__table_id" "$__table_i" "$__table_rows"
-                    break
-                fi
-            fi
-        done
-    fi
-}
-
-# Two spaces separate columns. Start each at up to six cells, then share
-# remaining space until every column reaches its preferred width.
-_tui_table_widths() {
-    local -n __table_natural=$1 __table_widths=$3
-    local __table_budget=$(( $2 - 2 * (${#__table_natural[@]} - 1) ))
-    local __table_i __table_need __table_used=0 __table_grew
-    __table_widths=()
-    for ((__table_i=0; __table_i<${#__table_natural[@]}; __table_i++)); do
-        __table_need=${__table_natural[__table_i]}
-        if (( __table_need > 6 )); then __table_need=6; fi
-        if (( __table_need < 1 )); then __table_need=1; fi
-        if (( __table_need > __table_budget )); then __table_need=$__table_budget; fi
-        __table_widths[__table_i]=$__table_need
-        __table_used=$((__table_used + __table_need))
-    done
-    while (( __table_used < __table_budget )); do
-        __table_grew=0
-        for ((__table_i=0; __table_i<${#__table_natural[@]} && __table_used<__table_budget; __table_i++)); do
-            if (( __table_widths[__table_i] < __table_natural[__table_i] )); then
-                __table_widths[__table_i]=$((__table_widths[__table_i] + 1))
-                __table_used=$((__table_used + 1)) __table_grew=1
-            fi
-        done
-        if (( ! __table_grew )); then break; fi
-    done
-}
-
-_tui_table_visible_cells() {
-    local __table_record=$1 __table_first=$2 __table_last=$3 __table_i
-    local -n __table_cells=$4
-    __table_cells=()
-    for ((__table_i=0; __table_i<__table_last; __table_i++)); do
-        if (( __table_i >= __table_first )); then __table_cells+=("${__table_record%%$'\t'*}"); fi
-        if [[ $__table_record == *$'\t'* ]]; then
-            __table_record=${__table_record#*$'\t'}
-        else
-            __table_record=''
-        fi
-    done
-}
-
-tui_table_render() {
-    local __table_id=$1 __table_x=$(($2 + 1)) __table_y=$3 __table_w=$(($4 - 3))
-    local __table_rows=$(($5 - 2)) __table_first=${_TUI_TABLE_LEFT[$1]} __table_h=$5
-    local -n __table_headers=${_TUI_TABLE_HEADERS[$1]} __table_data=${_TUI_LIST_DATA[$1]}
-    local __table_cols=$(((__table_w + 2) / 8)) __table_remaining=$((${#__table_headers[@]} - __table_first))
-    if (( $6 )); then _TUI_APP_WIDGET=table; fi
-    if (( __table_cols < 1 )); then __table_cols=1; fi
-    if (( __table_cols > __table_remaining )); then __table_cols=$__table_remaining; fi
-    _tui_list_set_window "$__table_id" "${_TUI_LIST_POS[$__table_id]}" "$__table_rows"
-    local __table_top=${_TUI_LIST_TOP[$__table_id]} __table_end=$((${_TUI_LIST_TOP[$__table_id]} + __table_rows))
-    if (( __table_end > _TUI_LIST_COUNT )); then __table_end=$_TUI_LIST_COUNT; fi
-
-    local __table_row __table_i __table_text __table_line __table_style
-    local -a __table_width=() __table_preferred=() __table_grid=() __table_visible_cells=()
-    # Row zero is the header. Measure and format only the viewport.
-    for ((__table_i=0; __table_i<__table_cols; __table_i++)); do
-        __table_grid[__table_i]=${__table_headers[__table_first+__table_i]}
-        if (( __table_i == 0 )); then __table_grid[__table_i]="> ${__table_grid[__table_i]}"; fi
-        _tui_text_clip "${__table_grid[__table_i]}" "$__table_w"
-        __table_preferred[__table_i]=$_TUI_TEXT_WIDTH
-    done
-    for ((__table_row=__table_top; __table_row<__table_end; __table_row++)); do
-        _tui_list_index "$__table_id" "$__table_row"
-        _tui_table_visible_cells "${__table_data[_TUI_LIST_INDEX]}" "$__table_first" \
-            "$((__table_first + __table_cols))" __table_visible_cells
-        for ((__table_i=0; __table_i<__table_cols; __table_i++)); do
-            __table_text=${__table_visible_cells[__table_i]}
-            __table_grid[(__table_row-__table_top+1)*__table_cols+__table_i]=$__table_text
-            _tui_text_clip "$__table_text" "$__table_w"
-            if (( _TUI_TEXT_WIDTH > __table_preferred[__table_i] )); then __table_preferred[__table_i]=$_TUI_TEXT_WIDTH; fi
-        done
-    done
-    _tui_table_widths __table_preferred "$__table_w" __table_width
-    for ((__table_row=0; __table_row<=__table_end-__table_top; __table_row++)); do
-        __table_line='' __table_style=''
-        if (( __table_row == 0 )); then
-            __table_style=$_TUI_CFG_BOLD
-        elif (( __table_top + __table_row - 1 == _TUI_LIST_POS[$__table_id] )); then
-            __table_style=$_TUI_CFG_SELECTION_INACTIVE
-            if (( $6 )); then __table_style=$_TUI_CFG_SELECTION_ACTIVE; fi
-        fi
-        for ((__table_i=0; __table_i<__table_cols; __table_i++)); do
-            if (( __table_i )); then __table_line+='  '; fi
-            _tui_text_fit "${__table_grid[__table_row*__table_cols+__table_i]}" "${__table_width[__table_i]}"
-            __table_line+=$_TUI_TEXT_RESULT
-        done
-        _tui_text_fit "$__table_line" "$__table_w"
-        _tui_render_put "$__table_x" "$((__table_y + __table_row))" "$__table_w" "$__table_style$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-    done
-    if (( ! _TUI_LIST_COUNT )); then
-        _tui_text_fit "$TUI_EMPTY" "$__table_w"
-        _tui_render_put "$__table_x" "$((__table_y + 1))" "$__table_w" "$_TUI_CFG_MUTED$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-    fi
-    _tui_border_scroll "$((__table_x + __table_w))" "$((__table_y + 1))" "$__table_rows" "$_TUI_LIST_COUNT" "$__table_top"
-
-    _tui_list_status "$__table_id"
-    local __table_sort=${_TUI_TABLE_SORT_COL[$__table_id]} __table_direction='升冪'
-    __table_line="$_TUI_LIST_STATUS  欄 $((__table_first + 1))-$((__table_first + __table_cols))/${#__table_headers[@]}"
-    if (( __table_sort >= 0 )); then
-        if (( _TUI_TABLE_DESC[$__table_id] )); then __table_direction='降冪'; fi
-        __table_line+="  ${__table_headers[__table_sort]} $__table_direction"
-    else
-        __table_line+='  原順序'
-    fi
-    _tui_text_fit "$__table_line" "$((__table_w + 1))"
-    _tui_render_put "$__table_x" "$((__table_y + __table_h - 1))" "$((__table_w + 1))" "$_TUI_CFG_MUTED$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-}
-
-tui_table_key() {
-    local __table_id=$1 __table_action=$2 __table_left=${_TUI_TABLE_LEFT[$1]} __table_desc=0
-    local -n __table_headers=${_TUI_TABLE_HEADERS[$1]}
-    if tui_list_editing "$__table_id"; then
-        tui_list_key "$@"
-        return
-    fi
-    case $__table_action in
-        table-left)  if (( __table_left > 0 )); then _TUI_TABLE_LEFT[$__table_id]=$((__table_left - 1)); fi ;;
-        table-right) if (( __table_left + 1 < ${#__table_headers[@]} )); then _TUI_TABLE_LEFT[$__table_id]=$((__table_left + 1)); fi ;;
-        table-sort)
-            if (( __table_left == _TUI_TABLE_SORT_COL[$__table_id] )); then
-                __table_desc=$((_TUI_TABLE_DESC[$__table_id] + 1))
-            fi
-            _tui_table_sort "$__table_id" "$__table_left" "$__table_desc"
-            ;;
-        *) tui_list_key "$@" ;;
-    esac
-}
-
-# ── widget: progress ──────────────────────────────────────────────────────
-_TUI_PROGRESS_ID=''
-_TUI_PROGRESS_PID=''
-_TUI_PROGRESS_FD=''
-_TUI_PROGRESS_TOTAL=0
-_TUI_PROGRESS_DONE=0
-_TUI_PROGRESS_SPIN=0
-_TUI_PROGRESS_STATE=''
-_TUI_PROGRESS_INPUT=''
-_TUI_PROGRESS_EXIT=''
-_TUI_PROGRESS_DEADLINE=0
-_TUI_PROGRESS_KILL_SENT=0
-_TUI_PROGRESS_DRAIN_FRAMES=0
-
-tui_progress_start() {
-    local __progress_id=$1 __progress_total=$2
-    shift 2
-    if [[ -n $_TUI_PROGRESS_PID ]]; then return 1; fi
-    if [[ ! $__progress_total =~ ^(0|[1-9][0-9]{0,8})$ || $# == 0 ]]; then
-        printf '%s\n' '進度需要總量 (0 到 999999999) 與背景指令.' >&2
-        return 2
-    fi
-    _tui_deps_commands date sleep || return 2
-    local -
-    set -m
-    # Job control gives the coprocess its own group. Its children inherit that
-    # group after set +m. The startup byte keeps the pipe open until we own it.
-    coproc _TUI_PROGRESS_JOB {
-        set +m
-        trap 'wait; exit 143' TERM
-        IFS= read -r __progress_ready || exit 1
-        _tui_app_invoke_plugin "$@" </dev/null 2>>"${_TUI_APP_LOG:-/dev/null}"
-    }
-    _TUI_PROGRESS_PID=$!
-    if ! exec {_TUI_PROGRESS_FD}<&"${_TUI_PROGRESS_JOB[0]}" ||
-        ! printf '\n' >&"${_TUI_PROGRESS_JOB[1]}"; then
-        kill -s KILL -- "-$_TUI_PROGRESS_PID" 2>/dev/null || :
-        wait "$_TUI_PROGRESS_PID" || :
-        _tui_progress_close_pipe
-        _TUI_PROGRESS_PID=''
-        printf '%s\n' '無法開啟背景工作 pipe.' >&2
-        return 2
-    fi
-    _TUI_PROGRESS_ID=$__progress_id _TUI_PROGRESS_TOTAL=$__progress_total _TUI_PROGRESS_DONE=0
-    _TUI_PROGRESS_STATE='執行中' _TUI_PROGRESS_SPIN=0 _TUI_PROGRESS_INPUT=''
-    _TUI_PROGRESS_EXIT='' _TUI_PROGRESS_DEADLINE=0 _TUI_PROGRESS_KILL_SENT=0 _TUI_PROGRESS_DRAIN_FRAMES=0
-}
-
-_tui_progress_close_pipe() {
-    if [[ -n $_TUI_PROGRESS_FD ]]; then
-        exec {_TUI_PROGRESS_FD}<&-
-        _TUI_PROGRESS_FD=''
-    fi
-}
-
-_tui_progress_drain() {
-    [[ -n $_TUI_PROGRESS_FD ]] || return 1
-    local LC_ALL=C __progress_chunk __progress_lines __progress_value
-    local __progress_read_status __progress_changed=1 __progress_attempt
-    for ((__progress_attempt=0; __progress_attempt<4; __progress_attempt++)); do
-        IFS= read -r -t 0 -u "$_TUI_PROGRESS_FD" || break
-        __progress_read_status=0
-        IFS= read -r -d '' -n 8192 -t 0.012 -u "$_TUI_PROGRESS_FD" __progress_chunk ||
-            __progress_read_status=$?
-        __progress_chunk=$_TUI_PROGRESS_INPUT$__progress_chunk
-        if [[ $__progress_chunk == *$'\n'* ]]; then
-            # Only the newest complete counter is needed for this frame.
-            __progress_lines=${__progress_chunk%$'\n'*}
-            __progress_value=${__progress_lines##*$'\n'}
-            __progress_chunk=${__progress_chunk##*$'\n'}
-            if [[ $__progress_value =~ ^(0|[1-9][0-9]{0,8})$ ]] &&
-                (( __progress_value != _TUI_PROGRESS_DONE )); then
-                _TUI_PROGRESS_DONE=$__progress_value __progress_changed=0
-            fi
-        fi
-        _TUI_PROGRESS_INPUT=$__progress_chunk
-        if (( ${#_TUI_PROGRESS_INPUT} > 9 )); then _TUI_PROGRESS_INPUT='!'; fi
-        if (( __progress_read_status == 1 )); then
-            _tui_progress_close_pipe
-            break
-        fi
-    done
-    return "$__progress_changed"
-}
-
-_tui_progress_time() {
-    local __progress_uptime __progress_unused __progress_fallback
-    _TUI_PROGRESS_NOW=0
-    # Linux uptime keeps the shutdown deadline steady across clock changes.
-    if [[ -r /proc/uptime ]] &&
-        IFS=' ' read -r __progress_uptime __progress_unused < /proc/uptime &&
-        [[ $__progress_uptime =~ ^([0-9]+)\.([0-9]{2})$ ]]; then
-        _TUI_PROGRESS_NOW=$((10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} * 10))
-        return 0
-    fi
-    __progress_fallback=$(date +%s%3N) && [[ $__progress_fallback =~ ^[0-9]+$ ]] || return 1
-    _TUI_PROGRESS_NOW=$__progress_fallback
-}
-
-_tui_progress_term() {
-    kill -s TERM -- "-$_TUI_PROGRESS_PID" 2>/dev/null || :
-    _TUI_PROGRESS_DEADLINE=1
-    if _tui_progress_time; then _TUI_PROGRESS_DEADLINE=$((_TUI_PROGRESS_NOW + 1000)); fi
-}
-
-_tui_progress_finish() {
-    _tui_progress_close_pipe
-    _TUI_PROGRESS_PID=''
-    if [[ $_TUI_PROGRESS_STATE == '正在取消' ]]; then
-        _TUI_PROGRESS_STATE="已取消 / exit ${_TUI_PROGRESS_EXIT:-未知}"
-    elif [[ $_TUI_PROGRESS_EXIT == 0 ]]; then
-        _TUI_PROGRESS_STATE='已完成 / exit 0'
-    else
-        _TUI_PROGRESS_STATE="工作失敗 / exit ${_TUI_PROGRESS_EXIT:-未知}"
-    fi
-}
-
-_tui_progress_poll() {
-    [[ -n $_TUI_PROGRESS_PID ]] || return 1
-    local __progress_changed=1
-    _tui_progress_drain && __progress_changed=0
-    if [[ -z $_TUI_PROGRESS_EXIT ]] && ! kill -0 "$_TUI_PROGRESS_PID" 2>/dev/null; then
-        _TUI_PROGRESS_EXIT=0
-        wait "$_TUI_PROGRESS_PID" || _TUI_PROGRESS_EXIT=$?
-    fi
-    if [[ -n $_TUI_PROGRESS_EXIT ]]; then
-        if (( ! _TUI_PROGRESS_KILL_SENT )) && kill -0 -- "-$_TUI_PROGRESS_PID" 2>/dev/null; then
-            if (( ! _TUI_PROGRESS_DEADLINE )); then _tui_progress_term; fi
-        else
-            # Data can arrive between the first drain and observing the exit.
-            # Limit extra reads even if a writer has left the worker group.
-            if (( ! _TUI_PROGRESS_KILL_SENT && _TUI_PROGRESS_DRAIN_FRAMES < 4 )) &&
-                [[ -n $_TUI_PROGRESS_FD ]] && IFS= read -r -t 0 -u "$_TUI_PROGRESS_FD"; then
-                _TUI_PROGRESS_DRAIN_FRAMES=$((_TUI_PROGRESS_DRAIN_FRAMES + 1))
-                return "$__progress_changed"
-            fi
-            _tui_progress_finish
-            return 0
-        fi
-    fi
-    if (( _TUI_PROGRESS_DEADLINE )) &&
-        { ! _tui_progress_time || (( _TUI_PROGRESS_NOW >= _TUI_PROGRESS_DEADLINE )); }; then
-        if (( _TUI_PROGRESS_KILL_SENT )); then
-            # Never wait indefinitely on a worker the kernel cannot reap.
-            printf '%s\n' '背景工作收到 KILL 後尚未退出, exit code 無法取得.' >>"${_TUI_APP_LOG:-/dev/null}"
-            _tui_progress_finish
-            return 0
-        fi
-        kill -s KILL -- "-$_TUI_PROGRESS_PID" 2>/dev/null || :
-        _TUI_PROGRESS_KILL_SENT=1
-        _TUI_PROGRESS_DEADLINE=$((_TUI_PROGRESS_NOW + 250))
-    fi
-    if (( $1 && ! _TUI_PROGRESS_TOTAL )) && [[ $_TUI_PROGRESS_STATE == '執行中' ]]; then
-        _TUI_PROGRESS_SPIN=$(((_TUI_PROGRESS_SPIN + 1) % 4))
-        return 0
-    fi
-    return "$__progress_changed"
-}
-
-_tui_progress_percent() {
-    _TUI_PROGRESS_PERCENT=0
-    if (( $2 > 0 )); then _TUI_PROGRESS_PERCENT=$(($1 * 100 / $2)); fi
-    if (( _TUI_PROGRESS_PERCENT > 100 )); then _TUI_PROGRESS_PERCENT=100; fi
-    return 0
-}
-
-tui_progress_render() {
-    local __progress_id=$1 __progress_x=$(($2 + 1)) __progress_y=$3 __progress_width=$(($4 - 2))
-    local __progress_state='等待開始' __progress_label='' __progress_bar='' __progress_spinner='|/-\'
-    local __progress_filled __progress_empty
-    _TUI_APP_WIDGET=progress
-    if [[ $_TUI_PROGRESS_ID == "$__progress_id" ]]; then
-        __progress_state=$_TUI_PROGRESS_STATE
-        if (( _TUI_PROGRESS_TOTAL )); then
-            _tui_progress_percent "$_TUI_PROGRESS_DONE" "$_TUI_PROGRESS_TOTAL"
-            __progress_label="進度 $_TUI_PROGRESS_PERCENT%  ($_TUI_PROGRESS_DONE/$_TUI_PROGRESS_TOTAL)"
-            __progress_filled=$(((__progress_width - 2) * _TUI_PROGRESS_PERCENT / 100))
-            printf -v __progress_empty '%*s' "$((__progress_width - 2 - __progress_filled))" ''
-            printf -v __progress_bar '%*s' "$__progress_filled" ''
-            __progress_bar="[${__progress_bar// /=}${__progress_empty// /-}]"
-        elif [[ $__progress_state == '執行中' ]]; then
-            __progress_label="執行中 ${__progress_spinner:_TUI_PROGRESS_SPIN:1}"
-        fi
-    fi
-    _tui_text_fit "$__progress_label" "$__progress_width"
-    _tui_render_put "$__progress_x" "$__progress_y" "$__progress_width" "$_TUI_CFG_BOLD$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-    _tui_text_fit "$__progress_bar" "$__progress_width"
-    _tui_render_put "$__progress_x" "$((__progress_y + 1))" "$__progress_width" "$_TUI_CFG_FOCUS$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-    _tui_text_fit "$__progress_state" "$__progress_width"
-    _tui_render_put "$__progress_x" "$((__progress_y + 2))" "$__progress_width" "$_TUI_TEXT_RESULT$_TUI_CFG_RESET"
-}
-
-_tui_progress_cancel() {
-    [[ -n $_TUI_PROGRESS_PID ]] || return 1
-    if [[ $_TUI_PROGRESS_STATE == '執行中' ]] && tui_confirm '取消背景工作?'; then
-        if [[ -n $_TUI_PROGRESS_PID ]]; then
-            _TUI_PROGRESS_STATE='正在取消'
-            _tui_progress_term
-        else
-            _TUI_PROGRESS_STATE="已取消 / exit $_TUI_PROGRESS_EXIT"
-        fi
-    fi
-}
-
-_tui_progress_cleanup() {
-    if [[ -n $_TUI_PROGRESS_PID ]]; then
-        if (( ! _TUI_PROGRESS_DEADLINE )); then _tui_progress_term; fi
-        while [[ -n $_TUI_PROGRESS_PID ]]; do
-            _tui_progress_poll 0 || :
-            if [[ -n $_TUI_PROGRESS_PID ]]; then sleep 0.02; fi
-        done
-    fi
-}
-
 # ── bar / confirmation ────────────────────────────────────────────────────
 tui_confirm() {
     if [[ ${__confirm_question+x} ]]; then return 1; fi
     local __confirm_question=$1 __confirm_redraw=1
     while :; do
         _tui_app_refresh_terminal || return 1
-        if _tui_app_poll_progress 1 || (( __confirm_redraw || _TUI_RENDER_FORCE )); then
+        if _tui_app_poll_watches 1 || (( __confirm_redraw || _TUI_RENDER_FORCE )); then
             _tui_app_render || return 1
             __confirm_redraw=0
         fi
@@ -1690,20 +1120,13 @@ _tui_bar_fit_hint() {
 
 _tui_bar_render() {
     local hint=$TUI_HINT compact=$TUI_HINT_COMPACT status='' style=$_TUI_CFG_MUTED
-    local quit='q 離開'
-    if [[ -n $_TUI_PROGRESS_PID ]]; then quit='q 取消工作'; fi
+    local quit='q 離開' owner id=${TABS[_TUI_APP_TAB]}
     case $_TUI_APP_WIDGET in
         view) hint='↑↓ 捲動  ←→ 分頁  ? 說明  q 離開'; compact='' ;;
-        file-list) hint+='  Tab 窗格'; compact="Tab 窗格  $compact" ;;
-        file) hint='↑↓ 捲動  Tab 窗格  ←→ 分頁  ? 說明  q 離開'; compact='' ;;
-        table) hint='↑↓ 移動  [ ] 捲欄  s 排序  / 篩選  Enter 選取  ? 說明  q 離開'; compact='' ;;
         multi) hint='↑↓ 移動  Space 勾選  a 全選  / 篩選  Enter 輸出  ? 說明  q 離開'; compact='' ;;
-        progress)
-            compact=''
-            hint='Enter 開始  u 未知總量  f 示範失敗  ←→ 分頁  ? 說明  q 離開'
-            if [[ -n $_TUI_PROGRESS_PID ]]; then hint='Esc/q 取消  ←→ 分頁  ? 說明'; fi
-            ;;
+        module) hint=$_TUI_WIDGET_HINT compact=$_TUI_WIDGET_COMPACT ;;
     esac
+    if _tui_app_quit_owner owner; then quit=${_TUI_WATCH_QUIT_HINT[$owner]}; fi
     hint=${hint//'q 離開'/$quit}
     compact=${compact//'q 離開'/$quit}
     if [[ -n $_TUI_LIST_EDIT_ID ]]; then hint=$TUI_EDIT_HINT compact=''; fi
@@ -1718,8 +1141,8 @@ _tui_bar_render() {
         _TUI_PROBE_NOTICE=''
     fi
     if (( _TUI_CFG_NO_COLOR )); then status+="$_TUI_CFG_STATUS_NO_COLOR  "; fi
-    if [[ -n $_TUI_APP_MESSAGE ]]; then
-        status+=$_TUI_APP_MESSAGE style=$_TUI_CFG_ERROR
+    if [[ -n ${_TUI_APP_MESSAGES[$id]-} ]]; then
+        status+=${_TUI_APP_MESSAGES[$id]} style=$_TUI_CFG_ERROR
     fi
     local bar=$_TUI_CFG_MUTED$_TUI_BAR_HINT_ROW
     if [[ ${__confirm_question+x} ]]; then
@@ -1745,7 +1168,7 @@ declare -gA TUI_INPUT_KEYS=(
     [$'\n']=enter [$'\r']=enter [$'\e']=esc
     [$'\x7f']=erase [$'\b']=erase [$'\x15']=erase-all
     ['/']=filter ['?']=help [q]=quit [$'\x03']=quit [$'\x1a']=suspend
-    [' ']=check [a]=check-all [s]=table-sort ['[']=table-left [']']=table-right
+    [' ']=check [a]=check-all
     [1]=tab-1 [2]=tab-2 [3]=tab-3 [4]=tab-4 [5]=tab-5
     [6]=tab-6 [7]=tab-7 [8]=tab-8 [9]=tab-9
 )
@@ -1848,25 +1271,70 @@ _tui_input_read() {
 }
 
 # ── app ───────────────────────────────────────────────────────────────────
-declare -gA _TUI_APP_INITIALIZED=() _TUI_APP_ERRORS=() _TUI_APP_ERROR_DETAILS=()
+declare -gA _TUI_APP_INITIALIZED=() _TUI_APP_ERRORS=() _TUI_APP_ERROR_DETAILS=() _TUI_APP_MESSAGES=()
+declare -gA _TUI_WATCH_POLL=() _TUI_WATCH_CANCEL=() _TUI_WATCH_CLEANUP=() _TUI_WATCH_QUIT_HINT=()
 _TUI_APP_TAB=0
 _TUI_APP_DONE=0
 declare -ga _TUI_APP_VALUES=()
 _TUI_APP_WIDGET=''
+_TUI_WIDGET_HINT=''
+_TUI_WIDGET_COMPACT=''
+declare -ga _TUI_WIDGET_HELP=()
 _TUI_APP_HELP=0
 _TUI_APP_LOG=''
 _TUI_APP_STDERR=''
 _TUI_APP_NESTED_STDERR=''
 _TUI_APP_REPORT_FD=''
-_TUI_APP_MESSAGE=''
 _TUI_APP_CALL_TAB=''
 _TUI_APP_CALL_FN=''
 _TUI_APP_CALL_STDERR=''
 
+_tui_module_presentation() {
+    _TUI_APP_WIDGET=module
+    _TUI_WIDGET_HINT=$1 _TUI_WIDGET_COMPACT=$2
+    shift 2
+    _TUI_WIDGET_HELP=("$@")
+}
+
+_tui_module_watch() {
+    local __watch_tab=$1
+    if [[ ! $__watch_tab =~ ^[a-zA-Z_][a-zA-Z_0-9]*$ || ${_TUI_WATCH_POLL[$__watch_tab]+x} ]]; then
+        printf 'tui-lib: 無效或重複的背景工作分頁 %s.\n' "$__watch_tab" >&2
+        return 2
+    fi
+    _TUI_WATCH_POLL[$__watch_tab]=$2 _TUI_WATCH_CANCEL[$__watch_tab]=$3
+    _TUI_WATCH_CLEANUP[$__watch_tab]=$4 _TUI_WATCH_QUIT_HINT[$__watch_tab]=$5
+}
+
+_tui_module_unwatch() {
+    local __watch_tab=$1
+    unset '_TUI_WATCH_POLL[$__watch_tab]' '_TUI_WATCH_CANCEL[$__watch_tab]' \
+        '_TUI_WATCH_CLEANUP[$__watch_tab]' '_TUI_WATCH_QUIT_HINT[$__watch_tab]'
+}
+
+_tui_app_stop_watch() {
+    local __app_tab=$1 __app_cleanup=${_TUI_WATCH_CLEANUP[$1]}
+    _tui_module_unwatch "$__app_tab"
+    _tui_app_call "$__app_tab" cleanup "$__app_cleanup" || :
+}
+
+_tui_app_quit_owner() {
+    local __app_owner
+    for __app_owner in "${TABS[@]}"; do
+        if [[ ${_TUI_WATCH_CANCEL[$__app_owner]+x} ]]; then
+            printf -v "$1" '%s' "$__app_owner"
+            return 0
+        fi
+    done
+    return 1
+}
+
 _tui_app_cleanup() {
-    local __app_exit=$1
+    local __app_exit=$1 __app_owner
     _tui_term_leave
-    _tui_progress_cleanup
+    for __app_owner in "${!_TUI_WATCH_CLEANUP[@]}"; do
+        _tui_app_stop_watch "$__app_owner"
+    done
     _tui_list_cleanup
     if [[ -n $_TUI_APP_CALL_FN ]] && { (( __app_exit != 0 )) || [[ -s $_TUI_APP_CALL_STDERR ]]; }; then
         _tui_app_log_call "$_TUI_APP_CALL_TAB" "$_TUI_APP_CALL_FN" "$__app_exit" "$_TUI_APP_CALL_STDERR"
@@ -1902,9 +1370,9 @@ _tui_app_log_call() {
 }
 
 _tui_app_call() {
-    local __app_id=$1 __app_phase=$2
-    shift 2
-    local __app_fn=tab_${__app_id}_$__app_phase __app_status=0 __app_last_line='' __app_summary
+    local __app_id=$1 __app_phase=$2 __app_fn=$3
+    shift 3
+    local __app_status=0 __app_last_line='' __app_summary
     local __app_stderr=$_TUI_APP_STDERR __app_outer_tab=$_TUI_APP_CALL_TAB
     local __app_outer_fn=$_TUI_APP_CALL_FN __app_outer_stderr=$_TUI_APP_CALL_STDERR
     # A confirmation can render while its key callback is still active.
@@ -1920,16 +1388,18 @@ _tui_app_call() {
     printf -v __app_summary "$_TUI_CFG_TAB_ERROR" "$__app_id" "$__app_fn" "$__app_status"
     if [[ -s $__app_stderr ]]; then
         __app_last_line=$(tail -n 1 -- "$__app_stderr")
-        _TUI_APP_MESSAGE="$__app_summary  $__app_last_line"
+        _TUI_APP_MESSAGES[$__app_id]="$__app_summary  $__app_last_line"
     fi
     if (( __app_status == 0 )) || { (( __app_status == 1 )) && [[ $__app_phase == key ]]; }; then
         if [[ -s $__app_stderr ]]; then _tui_app_log_call "$__app_id" "$__app_fn" "$__app_status" "$__app_stderr"; fi
         return "$__app_status"
     fi
     _tui_app_log_call "$__app_id" "$__app_fn" "$__app_status" "$__app_stderr"
-    _TUI_APP_ERRORS[$__app_id]=$__app_summary
-    _TUI_APP_ERROR_DETAILS[$__app_id]=${__app_last_line:-$_TUI_CFG_NO_STDERR}
-    _TUI_APP_MESSAGE="$__app_summary  ${_TUI_APP_ERROR_DETAILS[$__app_id]}"
+    if [[ ! ${_TUI_APP_ERRORS[$__app_id]+x} ]]; then
+        _TUI_APP_ERRORS[$__app_id]=$__app_summary
+        _TUI_APP_ERROR_DETAILS[$__app_id]=${__app_last_line:-$_TUI_CFG_NO_STDERR}
+    fi
+    _TUI_APP_MESSAGES[$__app_id]="${_TUI_APP_ERRORS[$__app_id]}  ${_TUI_APP_ERROR_DETAILS[$__app_id]}"
     return 2
 }
 
@@ -1947,26 +1417,17 @@ _tui_app_help_panel() {
     if (( __app_w < 54 || ${#__app_keys[@]} > __app_area_h - 4 )); then
         __app_keys=("${TUI_HELP_COMPACT[@]}")
     fi
-    local __app_nav='←→/hl/1-9 分頁  q 離開  Ctrl-Z 暫停'
     case $_TUI_APP_WIDGET in
-        view|file)
-            __app_keys=('↑↓/jk 捲動  PgUp/PgDn 捲頁' 'Home/g 開頭  End/G 結尾' "$__app_nav")
-            if [[ $_TUI_APP_WIDGET == file ]]; then __app_keys+=('Tab/Shift-Tab 切換窗格'); fi
-            ;;
-        table)
-            __app_keys=('↑↓/jk 移動  PgUp/PgDn 捲頁'
-                '[ ] 選目前欄  s 切換排序'
-                '/ 篩選  Esc 清除  Enter 選取' "$__app_nav")
+        view)
+            __app_keys=('↑↓/jk 捲動  PgUp/PgDn 捲頁' 'Home/g 開頭  End/G 結尾' "$_TUI_CFG_HELP_NAV")
             ;;
         multi)
             __app_keys=('↑↓/jk 移動  Space 勾選或取消'
                 'a 全選或取消目前篩選結果'
-                '/ 篩選  Esc 清除  Enter 確認輸出' "$__app_nav")
+                '/ 篩選  Esc 清除  Enter 確認輸出' "$_TUI_CFG_HELP_NAV")
             ;;
-        progress)
-            __app_keys=('Enter 開始  u 未知總量'
-                'f 示範工作失敗'
-                'Esc 或 q 確認取消工作' "$__app_nav")
+        module)
+            if (( ${#_TUI_WIDGET_HELP[@]} )); then __app_keys=("${_TUI_WIDGET_HELP[@]}"); fi
             ;;
     esac
     __app_h=$((${#__app_keys[@]} + 5))
@@ -2007,7 +1468,7 @@ _tui_app_init_tab() {
     local __app_id=$1
     if [[ ! ${_TUI_APP_INITIALIZED[$__app_id]+x} ]]; then
         _TUI_APP_INITIALIZED[$__app_id]=1
-        _tui_app_call "$__app_id" init || :
+        _tui_app_call "$__app_id" init "tab_${__app_id}_init" || :
     fi
 }
 
@@ -2025,7 +1486,9 @@ _tui_app_render() {
     if (( _TUI_APP_HELP != 1 )); then
         _TUI_APP_WIDGET=''
         _tui_app_init_tab "$__app_id"
-        if [[ ! ${_TUI_APP_ERRORS[$__app_id]+x} ]] && ! _tui_app_call "$__app_id" render 0 0 "$_TUI_TERM_COLS" "$__app_h"; then
+        if [[ ! ${_TUI_APP_ERRORS[$__app_id]+x} ]] &&
+            ! _tui_app_call "$__app_id" render "tab_${__app_id}_render" 0 0 "$_TUI_TERM_COLS" "$__app_h"; then
+            _TUI_APP_WIDGET=''
             _tui_render_reset
         fi
         if [[ ${_TUI_APP_ERRORS[$__app_id]+x} ]]; then _tui_app_error_panel "$__app_id" "$__app_h"; fi
@@ -2061,7 +1524,7 @@ _tui_app_dispatch() {
     fi
     _tui_app_init_tab "$__app_id"
     if [[ ! ${_TUI_APP_ERRORS[$__app_id]+x} ]]; then
-        _tui_app_call "$__app_id" key "$__app_action" "$_TUI_TERM_COLS" "$((_TUI_TERM_ROWS - 2))" || __app_status=$?
+        _tui_app_call "$__app_id" key "tab_${__app_id}_key" "$__app_action" "$_TUI_TERM_COLS" "$((_TUI_TERM_ROWS - 2))" || __app_status=$?
         if (( __app_status != 1 )); then return 0; fi
     fi
     case $__app_action in
@@ -2072,10 +1535,14 @@ _tui_app_dispatch() {
             if (( __app_target < ${#TABS[@]} )); then _TUI_APP_TAB=$__app_target; fi
             ;;
         help) _TUI_APP_HELP=2 ;;
-        quit) _tui_progress_cancel || return 130 ;;
-        esc)
-            [[ $__app_id == "$_TUI_PROGRESS_ID" ]] || return 1
-            _tui_progress_cancel
+        quit|esc)
+            if [[ $__app_action == quit ]]; then
+                _tui_app_quit_owner __app_id || return 130
+            elif [[ ! ${_TUI_WATCH_CANCEL[$__app_id]+x} ]]; then return 1
+            fi
+            if ! _tui_app_call "$__app_id" cancel "${_TUI_WATCH_CANCEL[$__app_id]}"; then
+                if [[ ${_TUI_WATCH_CLEANUP[$__app_id]+x} ]]; then _tui_app_stop_watch "$__app_id"; fi
+            fi
             ;;
         *) return 1 ;;
     esac
@@ -2113,14 +1580,23 @@ _tui_app_input_batch() {
         if ! _tui_input_pending || ! _tui_input_read; then break; fi
     done
     _tui_app_refresh_terminal || return
-    if _tui_app_poll_progress 0; then __app_redraw=1; fi
+    if _tui_app_poll_watches 0; then __app_redraw=1; fi
     if (( __app_redraw || _TUI_RENDER_FORCE )); then _tui_app_render; fi
 }
 
-_tui_app_poll_progress() {
-    local __app_previous_pid=$_TUI_PROGRESS_PID
-    _tui_progress_poll "$1" &&
-        [[ ${TABS[_TUI_APP_TAB]} == "$_TUI_PROGRESS_ID" || $__app_previous_pid != "$_TUI_PROGRESS_PID" ]]
+_tui_app_poll_watches() {
+    local __app_owner __app_changed __app_redraw=1
+    for __app_owner in "${!_TUI_WATCH_POLL[@]}"; do
+        __app_changed=0
+        if ! _tui_app_call "$__app_owner" poll "${_TUI_WATCH_POLL[$__app_owner]}" "$1" __app_changed; then
+            if [[ ${_TUI_WATCH_CLEANUP[$__app_owner]+x} ]]; then _tui_app_stop_watch "$__app_owner"; fi
+            __app_redraw=0
+        elif [[ ! ${_TUI_WATCH_POLL[$__app_owner]+x} ||
+            ( $__app_changed == 1 && $__app_owner == "${TABS[_TUI_APP_TAB]}" ) ]]; then
+            __app_redraw=0
+        fi
+    done
+    return "$__app_redraw"
 }
 
 _tui_app_run() {
@@ -2170,7 +1646,7 @@ _tui_app_run() {
             _tui_app_input_batch || return
         else
             _tui_app_refresh_terminal || return
-            if _tui_app_poll_progress 1 || (( _TUI_RENDER_FORCE )); then
+            if _tui_app_poll_watches 1 || (( _TUI_RENDER_FORCE )); then
                 _tui_app_render || return
             fi
         fi
@@ -2180,6 +1656,7 @@ _tui_app_run() {
 }
 
 # ── self-test / entry ─────────────────────────────────────────────────────
+declare -ga _TUI_MODULE_TESTS=()
 _TUI_TEST_PASS=0
 _TUI_TEST_FAIL=0
 
@@ -2214,30 +1691,6 @@ _tui_test_input_batch() (
 )
 
 _tui_test_widgets() {
-    local -a natural=(4 12 12) widths=()
-    _tui_table_widths natural 24 widths
-    _tui_test_expect 'table columns share available width' "${widths[*]}" '4 8 8'
-    _tui_table_widths natural 40 widths
-    _tui_test_expect 'table columns stop at content width' "${widths[*]}" '4 12 12'
-    local -a cells=()
-    _tui_table_visible_cells $'資料\t\t欄三\t尾欄' 1 3 cells
-    _tui_test_expect 'table preserves empty fields when scrolled' "${cells[0]}:${cells[1]}" ':欄三'
-    local -a headings=(項目 編號) entries=($'A\t2' $'B\t1' $'C\t1') filtered=()
-    tui_table_init units headings entries filtered || return
-    _tui_table_sort units 1 0 && tui_list_current units
-    local -n sorted_units=${_TUI_LIST_DATA[units]}
-    _tui_test_expect 'table stable ascending sort and retained cursor' "${sorted_units[0]}:$TUI_LIST_VALUE" $'B\t1:A\t2'
-    _tui_table_sort units 1 1 && tui_list_current units
-    _tui_test_expect 'table descending sort by column' "$TUI_LIST_VALUE" $'A\t2'
-    _tui_list_apply units B
-    _tui_table_sort units 0 0 && tui_list_current units
-    _tui_test_expect 'table sort retains filter and caller data' "$TUI_LIST_VALUE:${entries[0]}" $'B\t1:A\t2'
-    _tui_list_apply units 1
-    _tui_table_sort units 0 1 && tui_list_current units
-    _tui_test_expect 'table descending sort retains filtered cursor' "$TUI_LIST_VALUE:${_TUI_LIST_POS[units]}" $'B\t1:1'
-    _tui_table_sort units 0 2 && tui_list_current units
-    _tui_test_expect 'table restores input order and retains filter' "$TUI_LIST_VALUE:${_TUI_LIST_QUERY[units]}" $'B\t1:1'
-
     local -a options=(keep 'match 1' 'match 2') matches=()
     tui_list_init units_multi options matches '' multi
     _tui_list_check units_multi 0 1
@@ -2249,51 +1702,16 @@ _tui_test_widgets() {
     _tui_list_check units_multi 0 0
     _tui_test_expect 'multi uncheck updates count' "${_TUI_LIST_SELECTED[units_multi]}" 0
 
-    _tui_progress_percent 3 6
-    _tui_test_expect 'progress 50 percent' "$_TUI_PROGRESS_PERCENT" 50
-    _tui_progress_percent 7 6
-    _tui_test_expect 'progress clamps at 100 percent' "$_TUI_PROGRESS_PERCENT" 100
-    _tui_progress_percent 3 0
-    _tui_test_expect 'progress unknown total' "$_TUI_PROGRESS_PERCENT" 0
-
     _tui_bar_fit_hint '↑↓ 移動  Space 勾選  Enter 輸出' '' 22
     _tui_test_expect 'hint drops only whole trailing key pairs' "${_TUI_TEXT_RESULT%"${_TUI_TEXT_RESULT##*[! ]}"}" '↑↓ 移動  Space 勾選'
-
-    _tui_test_expect 'preview production limits' "$_TUI_FILE_TAIL_BYTES:$_TUI_FILE_MAX_LINES:$_TUI_FILE_MAX_CHARS" '1048576:2000:1000'
-    local _TUI_FILE_TAIL_BYTES=8 _TUI_FILE_MAX_LINES=2 _TUI_FILE_MAX_CHARS=3
-    local file
-    local -a preview=()
-    file=$(mktemp "${TMPDIR:-/tmp}/tui-test-file.XXXXXXXX") || return
-    printf 'prefix\nxyz\n1\n2\n中中中中\n' > "$file"
-    tui_file_read "$file" preview
-    _tui_test_expect 'preview keeps only bounded tail bytes and lines' "${preview[*]}" '顯示最後 1 行 / 28 B ?中中'
-    _TUI_FILE_TAIL_BYTES=100
-    printf 'first\nsecond\n1234\n\n' > "$file"
-    tui_file_read "$file" preview
-    _tui_test_expect 'preview limits lines and characters and retains blank line' "${#preview[@]}:${preview[1]}:${preview[2]}" '3:12…:'
-    _TUI_FILE_MAX_CHARS=1000
-    printf '%s\n' $'\e\xff中\xe4\xb8|\xc2\x85\xd8\x9c\xe2\x80\x8b\xe2\x80\x8f\xe2\x80\xae\xe2\x81\xa9\xef\xbb\xbf\xef\xbf\xbdZ' > "$file"
-    tui_file_read "$file" preview
-    _tui_test_expect 'preview replaces invalid UTF-8 and control characters' "${preview[1]}" '??中?|????????Z'
-    printf '%8192s%s\0%s\n' '' 'a' 'b' > "$file"
-    tui_file_read "$file" preview
-    _tui_test_expect 'preview masks NUL beyond binary sample' "${preview[1]##* }" 'a?b'
-    : > "$file"
-    tui_file_read "$file" preview
-    _tui_test_expect 'empty regular file reports zero bytes' "${preview[0]}" '顯示最後 0 行 / 0 B'
     _tui_text_width '⌚⌛⏩⏪⏫⏬⏰⏳◽◾☔☕'
     _tui_test_expect 'common emoji presentation widths' "$_TUI_TEXT_WIDTH" 24
     _tui_text_width '中𖿣'
     _tui_test_expect 'East Asian ideographic joining mark width' "$_TUI_TEXT_WIDTH" 4
-    rm -f -- "$file"
 }
 
 _tui_app_self_test() {
-    _tui_deps_commands cut head od stat tr mktemp rm sort tail || return
-    # The filter tests use the same temporary corpus as the interactive widget.
-    trap _tui_list_cleanup EXIT
-    _tui_config_theme
-    _tui_border_theme
+    _tui_deps_commands cut tr mktemp rm || return
     _tui_text_width 'plain'; _tui_test_expect 'ASCII width' "$_TUI_TEXT_WIDTH" 5
     _tui_text_width 'A中Ａ文'; _tui_test_expect 'CJK and fullwidth width' "$_TUI_TEXT_WIDTH" 7
     _tui_text_width '🈁A'; _tui_test_expect 'enclosed emoji width' "$_TUI_TEXT_WIDTH" 3
@@ -2374,9 +1792,32 @@ _tui_app_self_test() {
     _tui_border_theme
     _tui_text_width '…↑─中✅'; _tui_test_expect 'synthetic single wide' "$_TUI_TEXT_WIDTH" 6
     _tui_text_fit '中✅a' 3; _tui_test_expect 'synthetic single wide clipped' "$_TUI_TEXT_RESULT" '中… '
+}
+
+_tui_self_test() (
+    _tui_deps_bash || return
+    set -u
+    shopt -s globasciiranges
+    _tui_deps_locale || return
+    export LC_ALL=$_TUI_LOCALE
+    trap _tui_list_cleanup EXIT
+    _tui_config_theme
+    _tui_border_theme
+    local __test_fn __test_status
+    for __test_fn in "$@"; do
+        __test_status=0
+        if declare -F "$__test_fn" >/dev/null; then
+            "$__test_fn" || __test_status=$?
+        else
+            __test_status=127
+        fi
+        if (( __test_status )); then
+            _tui_test_expect "$__test_fn" "exit $__test_status" 'exit 0'
+        fi
+    done
     printf "$_TUI_CFG_SELF_SUMMARY\n" "$_TUI_TEST_PASS" "$_TUI_TEST_FAIL"
     (( _TUI_TEST_FAIL == 0 ))
-}
+)
 
 tui_main() {
     _tui_deps_bash || return
@@ -2384,7 +1825,7 @@ tui_main() {
     set -u
     # Keep the printable ASCII fast path independent of locale collation.
     shopt -s globasciiranges
-    if [[ -z ${1-} || $1 == --self-test ]]; then
+    if [[ -z ${1-} ]]; then
         local LC_ALL
         _tui_deps_locale || return
         export LC_ALL=$_TUI_LOCALE
@@ -2392,13 +1833,13 @@ tui_main() {
     case ${1-} in
         '') _tui_app_run ;;
         --help) printf "$_TUI_CFG_HELP_USAGE\n" "${0##*/}" ;;
-        --self-test) (_tui_app_self_test) ;;
+        --self-test) _tui_self_test _tui_app_self_test "${_TUI_MODULE_TESTS[@]}" ;;
         *) printf "$_TUI_CFG_BAD_OPTION\n" "$1" >&2; return 2 ;;
     esac
 }
 
 _TUI_LIB_LOADED=1
-# <<< tui-lib v1.1.0 <<<
+# <<< tui-lib v2.0.0 <<<
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     case ${1-} in

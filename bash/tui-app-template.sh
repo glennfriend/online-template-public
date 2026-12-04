@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
+# >>> 載入區開始 >>>
 TUI_APP_PATH=${BASH_SOURCE[0]}
 [[ $TUI_APP_PATH == */* ]] || TUI_APP_PATH=./$TUI_APP_PATH
-source "${TUI_LIB:-${TUI_APP_PATH%/*}/tui-lib.sh}" || { printf '%s\n' 'tui-app: 請將 TUI_LIB 設為 tui-lib.sh 的完整路徑.' >&2; exit 1; }
-unset TUI_APP_PATH
-tui_require 1.1
+TUI_APP_DIR=${TUI_APP_PATH%/*}
+TUI_LIB=${TUI_LIB:-$TUI_APP_DIR/tui-lib.sh}
+TUI_MOD_TABLE=${TUI_MOD_TABLE:-$TUI_APP_DIR/tui-mod-table.sh}
+TUI_MOD_PROGRESS=${TUI_MOD_PROGRESS:-$TUI_APP_DIR/tui-mod-progress.sh}
+TUI_MOD_FILE=${TUI_MOD_FILE:-$TUI_APP_DIR/tui-mod-file.sh}
+
+for TUI_SOURCE in "$TUI_LIB" "$TUI_MOD_TABLE" "$TUI_MOD_PROGRESS" "$TUI_MOD_FILE"; do
+    if [[ ! -f $TUI_SOURCE || ! -r $TUI_SOURCE ]]; then
+        printf 'tui-app: 無法載入 %s. 請檢查腳本開頭的完整路徑與讀取權限.\n' "$TUI_SOURCE" >&2
+        exit 1
+    fi
+    source "$TUI_SOURCE" || exit 1
+done
+unset TUI_APP_PATH TUI_APP_DIR TUI_SOURCE
+# <<< 載入區結束 <<<
+tui_require 2.0
 
 # 先改分頁清單與標籤, 再改各分頁的 init、render、key。
-TABS=(files long help table multi progress)
-TUI_TAB_LABELS=([files]='檔案' [long]='長列表' [help]='說明' [table]='表格' [multi]='多選' [progress]='進度')
+TABS=(files long table multi progress)
+TUI_TAB_LABELS=([files]='檔案' [long]='長列表' [table]='表格' [multi]='多選' [progress]='進度')
 TUI_MIN_W=40 TUI_MIN_H=10
 FILES_ROOT=${TUI_FILES_ROOT:-/usr/bin}
 
@@ -114,14 +128,6 @@ tab_long_render() {
 }
 tab_long_key() { tui_list_key long "$1" "$(($3 - 5))"; }
 
-declare -a HELP_CONTENT=()
-tab_help_init() { HELP_CONTENT=("$TUI_HELP_TITLE" '' "${TUI_HELP_KEYS[@]}"); }
-tab_help_render() {
-    tui_panel "$@"
-    tui_view_render help "$(($1 + 1))" "$(($2 + 3))" "$(($3 - 2))" "$(($4 - 4))" HELP_CONTENT 1
-}
-tab_help_key() { tui_view_key help "$1" "$(($3 - 4))" "${#HELP_CONTENT[@]}"; }
-
 # 表格接受 Tab 分隔的資料. [ ] 選目前欄, s 切換排序.
 declare -a TABLE_HEADERS=('品項' '庫存' '狀態' '備註' '分類' '區域' '負責人' '批次' '更新日' '來源')
 declare -a TABLE_DATA=(
@@ -160,7 +166,9 @@ progress_worker() {
 tab_progress_init() { return 0; }
 tab_progress_render() {
     tui_panel "$@"
-    tui_progress_render progress "$(($1 + 1))" "$(($2 + 3))" "$(($3 - 2))"
+    tui_progress_render progress "$(($1 + 1))" "$(($2 + 3))" "$(($3 - 2))" \
+        'Enter 開始  u 未知總量  f 示範失敗  ←→ 分頁  ? 說明  q 離開' \
+        'Enter 開始  u 未知總量' 'f 示範工作失敗'
 }
 TUI_INPUT_KEYS[u]=progress-unknown
 TUI_INPUT_KEYS[f]=progress-fail
