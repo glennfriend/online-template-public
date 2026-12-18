@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>決定表單</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 骨架: 內容全由 js 依 data.js 畫出. 換主題只改 data.js (說明見 README.md) -->
+<div class="page">
+  <div id="df-error" role="alert"></div>
+  <div id="df-issues" role="status" hidden><ul></ul></div>
+  <header><h1 id="df-title"></h1></header>
+  <div class="layout" id="df-layout" hidden>
+    <main id="df-main"></main>
+    <aside class="side" id="df-side">
+      <div class="panel">
+        <p class="created" id="df-created"></p>
+        <p class="progress" id="df-progress"></p>
+        <ol class="toc" id="df-toc"></ol>
+        <button id="df-copy" type="button">copy</button>
+        <div id="df-result">
+          <p class="warn" id="df-warn" hidden></p>
+          <p class="status" id="df-status" role="alert" hidden></p>
+          <textarea id="df-reply" readonly aria-label="回覆文字"></textarea>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 資料 -->
+<script src="data.js"></script>
+<!-- 核心: 少了任何一個, 頁面顯示錯誤並停止 -->
+<script src="js/schema.js"></script>
+<script src="js/state.js"></script>
+<script src="js/view-questions.js"></script>
+<!-- 右欄與它的相依: 壞了只影響右欄 -->
+<script src="js/reply.js"></script>
+<script src="js/clipboard.js"></script>
+<script src="js/view-sidebar.js"></script>
+<!-- 可拔: 整行拿掉頁面照常 -->
+<script src="js/storage.js"></script>
+<script src="js/lightbox.js"></script>
+<!-- 組裝 -->
+<script src="js/main.js" onerror="var e=document.getElementById('df-error');e.textContent='js/main.js 沒有載入, 頁面無法啟動';e.classList.add('show')"></script>
+</body>
+</html>

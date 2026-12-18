@@ -5,6 +5,7 @@
 | 名稱 | 說明 | Demo |
 |---|---|---|
 | [多視角流程圖 (Code Flow)](code-flow/) | 一個複雜的流程, 用 "同一張圖 + 多個視角" 解釋給不同的人聽 | [Demo](https://glennfriend.github.io/online-template-public/html/code-flow/) |
+| [決定表單 (Decision Form)](decision-form/) | agent 要你一次做好幾個決定時用的互動表單: 選完按 copy, 回覆文字自動複製, 貼回給 agent; 兩欄版面, 用 build.js 組成單一 html | [Demo](https://glennfriend.github.io/online-template-public/html/decision-form/) |
 | [功能地圖 (Feature Map)](feature-map/) | 把一個專案的主要功能, 對到它的目錄與檔案, 選功能就連線到相關目錄; 單一 html 檔, 範例是 Laravel | [Demo](https://glennfriend.github.io/online-template-public/html/feature-map/) |
 | [依賴血緣圖 (Field-level Data Lineage Graph)](field-level-data-lineage-graph/) | 一張圖看懂 `一個值, 要靠哪些東西才算得出來` | [Demo](https://glennfriend.github.io/online-template-public/html/field-level-data-lineage-graph/) |
 | [歷史時間軸地圖 (History Timeline Map)](history-timeline-map/) | 拖動時間軸, 看每一年由誰統治、統治範圍多大 | [Demo](https://glennfriend.github.io/online-template-public/html/history-timeline-map/) |
