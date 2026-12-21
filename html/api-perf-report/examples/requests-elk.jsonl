@@ -1,0 +1,4 @@
+{"@timestamp":"2026-12-15T09:00:01.120Z","http":{"request":{"method":"GET"},"response":{"status_code":200,"body":{"bytes":5120}}},"url":{"path":"/api/books/1024"},"event":{"duration":45000000}}
+{"@timestamp":"2026-12-15T09:00:02.340Z","http":{"request":{"method":"GET"},"response":{"status_code":200,"body":{"bytes":5300}}},"url":{"path":"/api/books/2048"},"event":{"duration":61000000}}
+{"@timestamp":"2026-12-15T09:00:03.010Z","http":{"request":{"method":"GET"},"response":{"status_code":200,"body":{"bytes":18000}}},"url":{"path":"/api/search"},"event":{"duration":1204000000}}
+{"@timestamp":"2026-12-15T10:00:07.500Z","http":{"request":{"method":"POST"},"response":{"status_code":502,"body":{"bytes":120}}},"url":{"path":"/api/purchase"},"event":{"duration":2410000000}}

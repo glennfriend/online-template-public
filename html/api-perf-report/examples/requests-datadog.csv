@@ -1,0 +1,5 @@
+timestamp,service,http.method,http.url_details.path,http.status_code,duration
+2026-12-15T09:00:01.120Z,bookshelf-api,GET,/api/books/1024,200,45000000
+2026-12-15T09:00:02.340Z,bookshelf-api,GET,/api/books/2048,200,61000000
+2026-12-15T09:00:03.010Z,bookshelf-api,GET,/api/search,200,1204000000
+2026-12-15T10:00:07.500Z,bookshelf-api,POST,/api/purchase,502,2410000000

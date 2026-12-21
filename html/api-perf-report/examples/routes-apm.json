@@ -1,0 +1,5 @@
+[
+  {"endpoint": "GET /api/books/:id", "hits": 18476, "avg": 0.0544, "p95": 0.120, "max": 0.402},
+  {"endpoint": "GET /api/search", "hits": 9372, "avg": 0.3927, "p95": 1.195, "max": 5.778},
+  {"endpoint": "POST /api/purchase", "hits": 649, "avg": 1.1129, "p95": 2.610, "max": 5.110}
+]

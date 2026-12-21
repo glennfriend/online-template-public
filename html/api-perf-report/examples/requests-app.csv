@@ -1,0 +1,5 @@
+time,method,path,status,duration_ms,bytes
+2026-12-15 09:00:01,GET,/api/books/1024,200,45,5120
+2026-12-15 09:00:02,GET,/api/books/2048,200,61,5300
+2026-12-15 09:00:03,GET,"/api/search?q=dune,tolkien",200,1204,18000
+2026-12-15 10:00:07,POST,/api/purchase,502,2410,120

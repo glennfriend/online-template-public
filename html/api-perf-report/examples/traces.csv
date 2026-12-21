@@ -1,0 +1,5 @@
+date,function,location,count
+2026-12-15,PDOStatement->execute(),Services/SearchService.php:88,41
+2026-12-15,curl_exec(),Services/PaymentService.php:203,12
+2026-12-16,PDOStatement->execute(),Services/SearchService.php:88,38
+2026-12-16,usleep(),,3

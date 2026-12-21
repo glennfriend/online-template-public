@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 效能分析</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 骨架: 內容全由 js 依 data.js 畫出. 換資料只換 data.js (說明見 README.md)
+     每個 id 區塊是一個模組的 root, 模組只碰自己 root 裡的元素 -->
+<header class="top" id="ap-header">
+  <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#19bea6"/><path d="M5 19h6l4-10 6 18 4-10h6" stroke="#fff" stroke-width="2.8" stroke-linejoin="round" fill="none"/></svg>
+  <h1 class="title"></h1>
+  <span class="span"></span>
+  <select class="day" aria-label="日期範圍"></select>
+</header>
+<main>
+  <div id="ap-error" role="alert"></div>
+  <div id="ap-issues" role="status" hidden><ul></ul></div>
+  <div id="ap-body" hidden>
+    <section class="cards" id="ap-cards"></section>
+
+    <section class="plots">
+      <div class="panel plot chart-panel" id="ap-chart" hidden>
+        <div class="row"><h2>每小時流量與延遲</h2>
+          <div class="legend right"><span><i></i>請求數</span><span><i class="line"></i>P95 (ms)</span></div></div>
+        <div class="chart"></div>
+      </div>
+      <div class="panel plot rank-panel" id="ap-rank" hidden>
+        <div class="row"><h2>API 前五名</h2><small class="hint"></small>
+          <select class="right min" aria-label="排行最低請求數">
+            <option value="0">不限筆數</option><option value="100" selected>至少 100 筆</option><option value="1000">至少 1,000 筆</option>
+          </select></div>
+        <div class="metric-tabs" role="group" aria-label="排行指標"></div>
+        <div class="list" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="panel table-panel" id="ap-table">
+      <div class="tabbar">
+        <button type="button" class="tab tab-api">API 比較<span></span></button>
+        <button type="button" class="tab tab-traces" hidden><b></b><span></span></button>
+      </div>
+      <div class="tools">
+        <input type="search" class="search" aria-label="搜尋">
+        <select class="method" aria-label="方法"></select>
+        <select class="cond" aria-label="條件"></select>
+        <span class="source" hidden></span>
+        <button type="button" class="right csv" hidden>匯出 CSV</button>
+      </div>
+      <p class="tab-note"></p>
+      <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+      <div class="row foot">
+        <small class="count"></small>
+        <label class="right">每頁 <select class="size" aria-label="每頁筆數">
+          <option value="25">25</option><option value="50" selected>50</option><option value="100">100</option><option value="0">全部</option>
+        </select></label>
+        <button type="button" class="prev">上一頁</button><button type="button" class="next">下一頁</button>
+      </div>
+    </section>
+
+    <details id="ap-notes" hidden><summary>資料範圍與指標定義</summary><div class="body"></div></details>
+  </div>
+</main>
+
+<!-- 資料 -->
+<script src="data.js"></script>
+<!-- 核心: 少了任何一個, 頁面顯示錯誤並停止 -->
+<script src="js/schema.js"></script>
+<script src="js/format.js"></script>
+<script src="js/metrics.js"></script>
+<script src="js/view-header.js"></script>
+<script src="js/view-table.js"></script>
+<!-- 可拔: 整行拿掉, 該區塊不顯示, 其他照常 -->
+<script src="js/csv.js"></script>
+<script src="js/view-cards.js"></script>
+<script src="js/view-chart.js"></script>
+<script src="js/view-rank.js"></script>
+<script src="js/view-notes.js"></script>
+<!-- 組裝 -->
+<script src="js/main.js" onerror="var e=document.getElementById('ap-error');e.textContent='js/main.js 沒有載入, 頁面無法啟動';e.classList.add('show')"></script>
+</body>
+</html>

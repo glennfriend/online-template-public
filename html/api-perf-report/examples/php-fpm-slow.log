@@ -1,0 +1,21 @@
+
+[15-Dec-2026 09:00:03]  [pool www] pid 4121
+script_filename = /srv/bookshelf/public/index.php
+[0x00007f3a1c2b4e10] PDOStatement->execute() /srv/bookshelf/vendor/laravel/framework/src/Illuminate/Database/Connection.php:416
+[0x00007f3a1c2b4d20] search() /srv/bookshelf/app/Services/SearchService.php:88
+[0x00007f3a1c2b4c30] dispatch() /srv/bookshelf/vendor/laravel/framework/src/Illuminate/Routing/Router.php:740
+
+[15-Dec-2026 10:00:07]  [pool www] pid 4188
+script_filename = /srv/bookshelf/public/index.php
+[0x00007f3a1c2b5e10] curl_exec() /srv/bookshelf/vendor/guzzlehttp/guzzle/src/Handler/CurlHandler.php:44
+[0x00007f3a1c2b5d20] charge() /srv/bookshelf/app/Services/PaymentService.php:203
+[0x00007f3a1c2b5c30] dispatch() /srv/bookshelf/vendor/laravel/framework/src/Illuminate/Routing/Router.php:740
+
+[16-Dec-2026 08:15:12]  [pool www] pid 4201
+script_filename = /srv/bookshelf/public/index.php
+[0x00007f3a1c2b6e10] PDOStatement->execute() /srv/bookshelf/vendor/laravel/framework/src/Illuminate/Database/Connection.php:416
+[0x00007f3a1c2b6d20] search() /srv/bookshelf/app/Services/SearchService.php:88
+
+[16-Dec-2026 08:15:13]  [pool www] pid 4202
+script_filename = /srv/bookshelf/public/index.php
+[0x00007f3a1c2b7e10] usleep() unknown:0

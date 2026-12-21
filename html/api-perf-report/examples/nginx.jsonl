@@ -1,0 +1,5 @@
+{"time_iso8601":"2026-12-15T09:00:01+00:00","remote_addr":"10.0.4.21","request_method":"GET","request_uri":"/api/books/1024","status":"200","body_bytes_sent":"5120","request_time":"0.045","upstream_response_time":"0.044"}
+{"time_iso8601":"2026-12-15T09:00:02+00:00","remote_addr":"10.0.4.22","request_method":"GET","request_uri":"/api/books/2048?ref=home","status":"200","body_bytes_sent":"5300","request_time":"0.061","upstream_response_time":"0.060"}
+{"time_iso8601":"2026-12-15T09:00:03+00:00","remote_addr":"10.0.4.23","request_method":"GET","request_uri":"/api/search?q=dune","status":"200","body_bytes_sent":"18000","request_time":"1.204","upstream_response_time":"1.203"}
+{"time_iso8601":"2026-12-15T09:00:04+00:00","remote_addr":"10.0.4.24","request_method":"POST","request_uri":"/api/cart/items","status":"201","body_bytes_sent":"1900","request_time":"0.074","upstream_response_time":"0.073"}
+{"time_iso8601":"2026-12-15T10:00:07+00:00","remote_addr":"10.0.4.27","request_method":"POST","request_uri":"/api/purchase","status":"502","body_bytes_sent":"120","request_time":"2.410","upstream_response_time":"2.409"}

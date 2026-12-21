@@ -1,0 +1,131 @@
+/* API 效能分析報表. 目標寬度 1800px, 窄螢幕單欄 */
+* { box-sizing: border-box; }
+body { margin: 0; background: #f5f7fa; color: #17253b; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, p { margin: 0; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+small, .muted { font-size: 12px; color: #637389; }
+.row { display: flex; align-items: center; gap: 10px; }
+.right { margin-left: auto; }
+[hidden] { display: none !important; }
+
+button, input, select { font: inherit; font-size: 13px; border: 1px solid #dbe2eb; padding: 4px 10px; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+input { cursor: text; }
+button:hover, select:hover { background: #f1f6fa; }
+button:focus-visible, input:focus, select:focus, th:focus-visible { outline: 2px solid #129c90; outline-offset: -1px; }
+button:disabled { opacity: .35; cursor: default; }
+
+/* 頂列: 一行. 左邊標題, 右邊 時間範圍 · 日期 */
+.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 max(16px, calc((100% - 1760px) / 2)); background: #11243b; color: #fff; white-space: nowrap; }
+.top .logo { width: 24px; height: 24px; flex: none; }
+.top h1 { font-size: 15px; font-weight: 600; flex: 1 0 auto; } /* 吃掉中間空白, 時間範圍與日期選單靠右 */
+.top .span { flex: none; color: #c4d0df; font-size: 12px; }
+.top .day { flex: none; background: #1d3756; color: #fff; border-color: #34506f; }
+.top .day:hover { background: #24425f; }
+
+main { width: min(1760px, calc(100% - 32px)); margin: 12px auto 40px; }
+.panel { background: #fff; border: 1px solid #e0e6ed; border-radius: 10px; min-width: 0; }
+
+/* 錯誤 */
+#ap-error { display: none; margin: 0 0 12px; padding: 12px 16px; border: 2px solid #d93b3b; border-radius: 8px; background: #fff1f1; color: #9b1c1c; font-size: 14px; }
+#ap-error.show { display: block; }
+#ap-error ul, #ap-issues ul { margin: 6px 0 0; padding-left: 20px; }
+#ap-issues { margin: 0 0 12px; padding: 8px 16px; border: 1px solid #e3b341; border-radius: 8px; background: #fff8e1; color: #7a5300; }
+#ap-issues ul { margin: 0; }
+
+/* 摘要卡片 */
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.card { position: relative; padding: 10px 16px; overflow: hidden; }
+.card b { font-weight: 550; color: #496078; font-size: 12px; }
+.card strong { display: block; font-size: 24px; letter-spacing: -.5px; margin: 1px 0; }
+.card strong span { font-size: 13px; font-weight: 500; color: #607087; letter-spacing: 0; }
+.card .spark { position: absolute; right: 16px; bottom: 12px; width: 32%; height: 40px; }
+
+/* 圖表與排行 */
+.plots { display: flex; gap: 12px; margin: 12px 0; }
+.plots:not(:has(> .panel:not([hidden]))) { display: none; }
+.plot { padding: 10px 16px 12px; }
+.chart-panel { flex: 1.4; }
+.rank-panel { flex: 1; }
+.plot h2 { font-size: 14px; }
+.legend { font-size: 12px; display: flex; gap: 14px; color: #576881; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #6acfc0; margin-right: 5px; }
+.legend i.line { height: 3px; vertical-align: middle; background: #625ad5; }
+#ap-chart .chart { margin-top: 6px; position: relative; height: 178px; }
+#ap-chart .chart svg { width: 100%; height: 100%; display: block; }
+#ap-chart .tip { position: absolute; top: 0; z-index: 2; background: #122740; color: #fff; padding: 6px 10px; border-radius: 6px; pointer-events: none; font-size: 12px; white-space: nowrap; }
+.rank-panel .row { gap: 8px; }
+#ap-rank .hint { font-size: 11px; }
+#ap-rank .min { font-size: 12px; padding: 2px 5px; color: #53657a; }
+#ap-rank .metric-tabs { display: flex; gap: 3px; padding: 3px; background: #f1f5f8; border-radius: 7px; margin-top: 8px; }
+#ap-rank .metric-tabs button { flex: 1; border: 0; padding: 3px 0; font-size: 12px; font-weight: 600; color: #556780; background: transparent; white-space: nowrap; }
+#ap-rank .metric-tabs button[aria-pressed="true"] { background: #fff; color: #007e71; box-shadow: 0 1px 4px #17253b22; }
+#ap-rank .list { margin-top: 4px; }
+.rank { display: block; width: 100%; border: 0; border-radius: 0; text-align: left; padding: 4px 0 3px; font-size: 12px; background: transparent; }
+.rank .row { gap: 8px; }
+.rank code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rank b { white-space: nowrap; font-weight: 600; }
+.track { display: block; background: #eef3f6; height: 4px; border-radius: 4px; margin-top: 3px; }
+.track i { display: block; height: 100%; background: #16aa98; border-radius: 4px; }
+#ap-rank .list p { padding: 12px 0; color: #637389; font-size: 12px; }
+
+/* 表格 */
+#ap-table { scroll-margin-top: 56px; }
+.tabbar { display: flex; gap: 22px; padding: 0 16px; border-bottom: 1px solid #e6ebf1; }
+.tab { border: 0; border-radius: 0; padding: 9px 0 7px; font-weight: 600; color: #617187; border-bottom: 3px solid transparent; background: transparent; }
+.tab:hover { background: transparent; color: #17253b; }
+.tab.active { border-color: #009c89; color: #007e71; }
+.tab b { font-weight: inherit; }
+.tab span { font-size: 11px; border-radius: 5px; background: #edf1f6; padding: 1px 6px; margin-left: 5px; }
+.tab.active span { background: #dbf6ef; }
+.tools { display: flex; align-items: center; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
+#ap-table .search { width: min(340px, 100%); }
+/* 工具列右邊: 目前分頁資料的來源. 佔掉剩餘空間靠右, 太長截斷 (title 看全文) */
+#ap-table .source { flex: 1 1 0; min-width: 0; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: #637389; }
+#ap-table .tab-note { padding: 0 16px 8px; font-size: 12px; color: #637389; }
+#ap-table .tab-note:empty { display: none; }
+.scroll { overflow: auto; max-height: calc(100vh - 150px); border-top: 1px solid #edf1f5; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; white-space: nowrap; text-align: right; }
+th, td { padding: 4px 10px; border-bottom: 1px solid #edf1f5; line-height: 20px; }
+th { position: sticky; top: 0; z-index: 2; background: #f6f8fb; color: #54657b; font-size: 12px; font-weight: 550; cursor: pointer; user-select: none; padding-top: 6px; padding-bottom: 6px; }
+th[aria-sort] { color: #008677; }
+th:first-child, td:first-child { text-align: left; padding-left: 16px; position: sticky; left: 0; background: #fff; }
+th:first-child { z-index: 3; background: #f6f8fb; }
+td.path { max-width: 480px; overflow: hidden; text-overflow: ellipsis; }
+td.loc { max-width: 560px; overflow: hidden; text-overflow: ellipsis; }
+tbody tr:hover td { background: #f3fbfa; }
+th.txt, td.txt, td.loc { text-align: left; }
+td.empty { text-align: center; color: #637389; padding: 16px; }
+td .none { color: #8a97a8; font-style: italic; }
+.verb { display: inline-block; min-width: 50px; margin-right: 8px; border-radius: 4px; text-align: center; font: 600 10px/18px ui-monospace, monospace; background: #f1ecff; color: #7151ad; }
+.verb.GET { background: #def6ef; color: #047760; }
+.verb.POST { background: #e5efff; color: #2464bf; }
+.verb.DELETE { background: #ffe9e6; color: #b23a2a; }
+.hot { color: #c35519; font-weight: 600; }
+.foot { padding: 6px 16px; border-top: 1px solid #edf1f5; }
+.foot label { font-size: 12px; color: #637389; }
+.foot select, .foot button { padding: 2px 8px; font-size: 12px; }
+
+details { margin: 14px 0 0; color: #62738a; font-size: 12px; }
+summary { cursor: pointer; font-size: 13px; }
+details ul { margin: 6px 0 0; padding-left: 20px; }
+details li { margin: 2px 0; }
+
+@media (max-width: 1100px) {
+  .cards { grid-template-columns: 1fr 1fr; }
+  .plots { flex-direction: column; }
+  .top { gap: 8px; }
+}
+@media (max-width: 640px) {
+  main { width: calc(100% - 16px); }
+  .cards { gap: 8px; }
+  .card { padding: 8px 10px; }
+  .card strong { font-size: 19px; }
+  .card .spark { display: none; }
+  .top { padding: 0 8px; }
+  .top .logo, .top .span { display: none; }
+  .top h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tools, .tabbar, .foot { padding-left: 10px; padding-right: 10px; }
+  #ap-table .source { display: none; }
+  th:first-child, td:first-child { position: static; }
+  td.path { max-width: 220px; }
+}
