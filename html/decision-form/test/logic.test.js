@@ -56,7 +56,7 @@ test('schema: 逐條列出錯誤, 有錯時 data 是 null', () => {
     [(d) => { d.questions[0].options[0]['default'] = 'maybe'; }, 'questions[1].options[1]: default 必須是 "yes" 或 "no"'],
     [(d) => { d.questions[1].images[0].src = ''; }, 'questions[2].images[1]: 缺少 src'],
     [(d) => { d.questions[0].note = 'yes'; }, 'questions[1]: note 必須是 true / false'],
-    [(d) => { d.questions[0].options = Array.from({ length: 27 }, (_, k) => ({ value: 'v' + k, label: 'L' + k })); }, 'questions[1]: options 最多 26 個'],
+    [(d) => { d.questions = Array.from({ length: 27 }, (_, k) => ({ id: 'q' + k, title: 'T' + k, type: 'text' })); }, 'questions 最多 26 題 (題目字母用 A-Z), 收到 27 題'],
   ];
   cases.forEach(([mut, msg]) => {
     const d = clone();
@@ -69,12 +69,23 @@ test('schema: 逐條列出錯誤, 有錯時 data 是 null', () => {
   assert.deepEqual(plain(schema.normalize([]).errors), ['資料最外層必須是 object']);
 });
 
-test('state: 選項代號是 題號 + 小寫字母', () => {
-  assert.equal(state.letter(0), 'a');
-  assert.equal(state.letter(25), 'z');
-  assert.equal(state.code(0, 0), '1a');
-  assert.equal(state.code(1, 2), '2c');
-  assert.equal(state.code(9, 25), '10z');
+test('schema: 26 題可以, 選項數沒有上限', () => {
+  const d = clone();
+  d.questions = Array.from({ length: 26 }, (_, k) => ({ id: 'q' + k, title: 'T' + k, type: 'text' }));
+  assert.deepEqual(plain(schema.normalize(d).errors), []);
+  const e = clone();
+  e.questions[0].options = Array.from({ length: 30 }, (_, k) => ({ value: 'v' + k, label: 'L' + k }));
+  assert.deepEqual(plain(schema.normalize(e).errors), []);
+});
+
+test('state: 題目字母是大寫英文, 選項編號是數字, 代號是 字母 + 編號', () => {
+  assert.equal(state.questionLetter(0), 'A');
+  assert.equal(state.questionLetter(25), 'Z');
+  assert.equal(state.optionNumber(0), 1);
+  assert.equal(state.optionNumber(11), 12);
+  assert.equal(state.code(0, 0), 'A1');
+  assert.equal(state.code(1, 2), 'B3');
+  assert.equal(state.code(25, 11), 'Z12');
 });
 
 test('state: single 選取與取消, 進度跟著變', () => {
@@ -123,9 +134,9 @@ test('state: multi 的 default 是初始值', () => {
 
 test('state: unanswered 列出 multi 未選代號與 single 題號, text 不列', () => {
   const s = state.create(sample(), null);
-  assert.deepEqual(plain(s.unanswered()).map((r) => r.label), ['1a', '1b', '1c', '1d', '2']);
+  assert.deepEqual(plain(s.unanswered()).map((r) => r.label), ['A1', 'A2', 'A3', 'A4', 'B']);
   ['yes', 'yes', 'no', 'yes'].forEach((v, j) => { if (j !== 2) s.toggleMulti(0, j, v); });
-  assert.deepEqual(plain(s.unanswered()), [{ label: '1c', q: 0, o: 2 }, { label: '2', q: 1, o: null }]);
+  assert.deepEqual(plain(s.unanswered()), [{ label: 'A3', q: 0, o: 2 }, { label: 'B', q: 1, o: null }]);
   s.toggleMulti(0, 2, 'no');
   s.toggleSingle(1, 0);
   assert.deepEqual(plain(s.unanswered()), []);
@@ -162,46 +173,54 @@ test('state: 還原暫存, 形狀不對的題目不還原', () => {
   assert.deepEqual(plain(state.create(data, 'x').answers()), plain(state.create(data, null).answers()));
 });
 
-test('reply: 未作答時全部標 未選 / 未填', () => {
-  const s = state.create(sample(), null);
-  assert.equal(reply.build(sample(), s.answers()), [
-    '[decision-form] 部落格改版的決定',
-    '1. 新版要加入哪些功能',
-    '   - 1a 深色模式 (dark-mode): 未選',
-    '   - 1b 文章目錄 (toc): 未選',
-    '   - 1c 留言區 (comments): 未選',
-    '   - 1d RSS 訂閱 (rss): 未選',
-    '2. 首頁用哪一種版面',
-    '   選擇: 未選',
-    '3. 新部落格的標語',
-    '   回答: 未填',
-  ].join('\n'));
+const ans = (data, f) => { const s = state.create(data, null); f(s); return reply.build(data, s.answers()); };
+const HEAD = '[decision-form] 部落格改版的決定';
+
+test('reply: 全部未作答時只剩第一行', () => {
+  assert.equal(ans(sample(), () => {}), HEAD);
 });
 
-test('reply: 帶代號, 補充欄與多行縮排, value 等於 label 時只寫 label', () => {
-  const d = clone();
-  d.questions[1].options[1].value = '清單式';
-  const data = schema.normalize(d).data;
-  const s = state.create(data, null);
-  s.toggleMulti(0, 0, 'yes');
-  s.toggleMulti(0, 2, 'no');
-  s.toggleMulti(0, 3, 'yes');
-  s.setNote(0, '先做深色模式\n再做 RSS  \n');
-  s.toggleSingle(1, 1);
-  s.setNote(2, '慢慢寫\n好好讀');
-  assert.equal(reply.build(data, s.answers()), [
-    '[decision-form] 部落格改版的決定',
-    '1. 新版要加入哪些功能',
-    '   - 1a 深色模式 (dark-mode): 要',
-    '   - 1b 文章目錄 (toc): 未選',
-    '   - 1c 留言區 (comments): 不要',
-    '   - 1d RSS 訂閱 (rss): 要',
-    '   補充: 先做深色模式',
-    '      再做 RSS',
-    '2. 首頁用哪一種版面',
-    '   選擇: 2b 清單式',
-    '3. 新部落格的標語',
-    '   回答: 慢慢寫',
-    '      好好讀',
-  ].join('\n'));
+test('reply: 範例作答 (multi 部分選, single 沒選只有補充)', () => {
+  assert.equal(ans(sample(), (s) => {
+    s.toggleMulti(0, 0, 'no');
+    s.toggleMulti(0, 2, 'yes');
+    s.setNote(0, 'xyz');
+    s.setNote(1, '都不要');
+  }), [HEAD, 'A. 新版要加入哪些功能', '- 1 深色模式: 不要', '- 3 留言區: 要', '- 補充: xyz', 'B. 首頁用哪一種版面', '都不要'].join('\n'));
+});
+
+test('reply: 未作答的題目整題省略, 字母不變 (只答第 3 題 -> C)', () => {
+  assert.equal(ans(sample(), (s) => s.setNote(2, '標語')),
+    [HEAD, 'C. 新部落格的標語', '標語'].join('\n'));
+});
+
+test('reply: single 有選 + 有補充, 補充用 "- 補充:" 前綴', () => {
+  assert.equal(ans(sample(), (s) => { s.toggleSingle(1, 1); s.setNote(1, '再看看'); }),
+    [HEAD, 'B. 首頁用哪一種版面', '- 2 清單式', '- 補充: 再看看'].join('\n'));
+});
+
+test('reply: single 只有選, 不附 value', () => {
+  assert.equal(ans(sample(), (s) => s.toggleSingle(1, 2)),
+    [HEAD, 'B. 首頁用哪一種版面', '- 3 雜誌式'].join('\n'));
+});
+
+test('reply: multi 全未選但有補充, 補充直接一行', () => {
+  assert.equal(ans(sample(), (s) => s.setNote(0, '都先不做')),
+    [HEAD, 'A. 新版要加入哪些功能', '都先不做'].join('\n'));
+});
+
+test('reply: 多行補充續行縮排 2 格, 直接寫的內容續行不縮排, 尾端空白去掉', () => {
+  assert.equal(ans(sample(), (s) => {
+    s.toggleMulti(0, 3, 'yes');
+    s.setNote(0, '先做 RSS\n再做深色模式  \n');
+    s.setNote(1, '第一行\n第二行');
+    s.setNote(2, '慢慢寫\n好好讀\n\n');
+  }), [HEAD,
+    'A. 新版要加入哪些功能', '- 4 RSS 訂閱: 要', '- 補充: 先做 RSS', '  再做深色模式',
+    'B. 首頁用哪一種版面', '第一行', '第二行',
+    'C. 新部落格的標語', '慢慢寫', '好好讀'].join('\n'));
+});
+
+test('reply: 只有空白的補充視為沒作答', () => {
+  assert.equal(ans(sample(), (s) => { s.setNote(0, '  \n '); s.setNote(2, ' '); }), HEAD);
 });

@@ -42,10 +42,10 @@
   }
 
   function renderQuestion(q, i) {
-    var letter = DF.state.letter;
+    var optNo = DF.state.optionNumber;
     var card = el('section', { 'class': 'card', id: qId(i), 'data-qtype': q.type });
     var h = el('h2');
-    h.appendChild(el('span', { 'class': 'num' }, String(i + 1)));
+    h.appendChild(el('span', { 'class': 'num' }, DF.state.questionLetter(i)));
     h.appendChild(el('span', { 'class': 'qt' }, q.title));
     card.appendChild(h);
     if (q.body) card.appendChild(trustedHtml('div', 'body', q.body));
@@ -65,13 +65,13 @@
           // 整列是一顆切換按鈕, 再點一次取消
           var b = el('button', { type: 'button', 'class': 'opt', 'aria-pressed': 'false', 'data-q': i, 'data-o': j });
           b.appendChild(el('span', { 'class': 'dot', 'aria-hidden': 'true' }));
-          b.appendChild(renderLabel(o, letter(j)));
+          b.appendChild(renderLabel(o, String(optNo(j))));
           opts.appendChild(b);
           return;
         }
         // multi: 每列右側 要 / 不要 兩顆切換按鈕, 點已選中的那顆取消
         var row = el('div', { 'class': 'mrow', id: oId(i, j) });
-        row.appendChild(renderLabel(o, letter(j)));
+        row.appendChild(renderLabel(o, String(optNo(j))));
         var seg = el('div', { 'class': 'seg', role: 'group', 'aria-label': o.label });
         [['yes', '要'], ['no', '不要']].forEach(function (p) {
           seg.appendChild(el('button', { type: 'button', 'class': p[0], 'aria-pressed': 'false', 'data-q': i, 'data-o': j, 'data-v': p[0] }, p[1]));

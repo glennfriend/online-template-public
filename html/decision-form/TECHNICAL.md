@@ -33,7 +33,7 @@ decision-form/
 | 檔案 | 責任 | 對外介面 | 碰 DOM | 可拔 |
 |---|---|---|---|---|
 | `js/schema.js` | 檢查資料, 補選填欄位預設值, 不改動傳入的物件 | `DF.schema.normalize(raw) -> { data, errors }`, errors 空才可用 data | 否 | 否 (核心) |
-| `js/state.js` | 作答狀態是唯一真相; 切換選取, 是否已答, 進度, 未選清單, 選項代號 | `DF.state.letter(j)`, `DF.state.code(i, j)`, `DF.state.create(data, saved) -> store` | 否 | 否 (核心) |
+| `js/state.js` | 作答狀態是唯一真相; 切換選取, 是否已答, 進度, 未選清單, 題目字母, 選項編號, 選項代號 | `DF.state.questionLetter(i)`, `DF.state.optionNumber(j)`, `DF.state.code(i, j)`, `DF.state.create(data, saved) -> store` | 否 | 否 (核心) |
 | `js/view-questions.js` | 畫 intro 與每一題, 點選 / 輸入轉成 state 操作, 圖片載入失敗提示 | `DF.viewQuestions.start({ root, data, state }) -> { refresh(i), jumpTo(q, o) }` | 是 | 否 (核心) |
 | `js/reply.js` | 由資料與作答產生回覆文字 | `DF.reply.build(data, answers) -> string` | 否 | 否 (右欄需要) |
 | `js/clipboard.js` | 複製文字, `navigator.clipboard` 失敗改 `execCommand('copy')` | `DF.clipboard.copy(text) -> Promise<boolean>` | 是 | 否 (右欄需要) |
@@ -47,7 +47,7 @@ state 的 store:
 - `answers()`: 作答的複本 `[{ sel, mv, note }]`. `sel` 是 single 選中的選項序號或 `null`, `mv` 是 multi 每個選項的 `'yes' | 'no' | ''`, `note` 是補充欄 / text 題的文字
 - `toggleSingle(i, j)`, `toggleMulti(i, j, 'yes' | 'no')`: 點已選中的就取消
 - `setNote(i, text)`, `isAnswered(i)`, `progress() -> { done, total }`
-- `unanswered() -> [{ label, q, o }]`: single 未選列題號 (`o` 是 `null`), multi 每個未選選項列代號, text 不列
+- `unanswered() -> [{ label, q, o }]`: single 未選列題目字母 (`o` 是 `null`), multi 每個未選選項列代號, text 不列
 - `subscribe(fn)`: 每次作答改變呼叫 `fn(i)`
 - `create` 時傳入 `saved` (先前暫存的 answers), 逐題檢查形狀, 題目或選項數量對不上的那題就不還原
 
@@ -95,9 +95,9 @@ window.DECISION_FORM_DATA = {
       "title": "新版要加入哪些功能", // 必
       "body": "<p>...</p>",       // 選, 可信 HTML
       "type": "multi",            // 必, single | multi | text
-      "options": [                // single / multi 必, 1 到 26 個; text 不可有
+      "options": [                // single / multi 必, 至少 1 個; text 不可有
         {
-          "value": "dark-mode",   // 必, 題內不可重複; 和 label 不同時回覆寫成 "label (value)"
+          "value": "dark-mode",   // 必, 題內不可重複; 回覆文字不使用
           "label": "深色模式",     // 必
           "description": "...",   // 選
           "recommended": true,    // 選, 預設 false, 顯示紫色 "建議" 標籤 (刻意不跟 "要" 的綠色同色)
@@ -123,15 +123,16 @@ window.DECISION_FORM_DATA = {
     - multi: 每個選項都選了 要 或 不要
     - text: 輸入框有非空白文字
 - 取消: single 的選項與 multi 的 要 / 不要 都是切換按鈕 (`<button aria-pressed>`), 點已選中的那顆就取消; 鍵盤 Space / Enter 同樣
-- single 與 multi 的每個選項前面只顯示小寫字母 (`a`, `b`, `c`), 每題最多 26 個選項. 未選提示與回覆文字跨題, 所以用完整代號 `題號+字母` (例 `1b`, `2a`)
+- 題目用大寫英文 (`A`, `B`, `C`), 最多 26 題, 超過 schema 報錯 (題目字母只在 `state.js` 的 `questionLetter` 產生)
+- single 與 multi 的每個選項前面顯示數字 (`1`, `2`, `3`), 題內編號, 選項數不設上限. 未選提示跨題, 所以用完整代號 `題目字母+選項編號` (例 `A2`, `B1`)
 - 選項上方不放操作說明文字; "建議" 選項沒有特殊外框, 只有紫色標籤
 - `copy` 按鈕 (整頁唯一)
     - 依當下作答產生回覆, 放進右欄的 readonly textarea, 並複製到剪貼簿
     - 成功: 按鈕文字變 `copied` 1.5 秒再變回 `copy`, 不另外顯示訊息
     - 只有按 `copy` 才重新產生; 之後改作答, textarea 與未選提示都不變
 - 未選提示 (按 `copy` 時計算, 顯示在 textarea 上方)
-    - 格式: `第 1b, 2 個選項未選擇`
-    - single 題未選列題號; multi 每個未選的選項列代號; text 題不列
+    - 格式: `第 A2, B 個選項未選擇`
+    - single 題未選列題目字母; multi 每個未選的選項列代號; text 題不列
     - 每個編號可點: 左欄平滑捲到該題 (multi 捲到該選項那一列) 並閃一下黃框
     - 全部都選了就不顯示
 - 右欄題目清單: 點了左欄平滑捲到該題並閃一下
@@ -142,29 +143,33 @@ window.DECISION_FORM_DATA = {
 
 ```
 [decision-form] 部落格改版的決定
-1. 新版要加入哪些功能
-   - 1a 深色模式 (dark-mode): 要
-   - 1b 文章目錄 (toc): 未選
-   - 1c 留言區 (comments): 不要
-   - 1d RSS 訂閱 (rss): 要
-   補充: 先做深色模式
-2. 首頁用哪一種版面
-   選擇: 2b 清單式 (list)
-3. 舊文章的網址怎麼處理
-   選擇: 3b 換新格式, 舊網址自動轉過去 (redirect)
+A. 新版要加入哪些功能
+- 1 深色模式: 要
+- 3 留言區: 不要
+- 4 RSS 訂閱: 要
+- 補充: 先做深色模式
+  再做 RSS
+B. 首頁用哪一種版面
+- 2 清單式
+D. 新部落格的標語
+慢慢寫
+好好讀
 ```
 
-text 題 (範例資料沒有用到) 的格式:
+規則
 
-```
-4. 題目
-   回答: 輸入的文字
-```
-
-- multi 逐項列 `要` / `不要` / `未選`
-- single 列 `選擇: ...`, 沒選寫 `未選`
-- text 列 `回答: ...`, 沒填寫 `未填`
-- single / multi 有填補充欄才列 `補充: ...`; 多行文字的續行縮排 6 格
+- 第一行固定是 `[decision-form] 主題`
+- 題目行是 `大寫字母. 題目標題`, 字母照題目在資料裡的順序 (第 3 題永遠是 `C`), 內容行都不縮排
+- 選項行只寫題內編號與 label, 不附 value
+- multi: 只列選了 `要` 或 `不要` 的選項, 格式 `- 編號 label: 要|不要`, 未選的不列
+- single: 有選就列一行 `- 編號 label`, 沒選不列
+- 補充欄 (note)
+    - 該題有列出選項行時寫成 `- 補充: 內容`, 多行文字的續行縮排 2 格
+    - 該題沒有任何選項行時 (single 沒選, multi 全未選), 直接把補充內容寫成一行, 不加前綴, 續行不縮排
+    - 尾端空白會去掉
+- text 題: 有填就直接寫回答內容一行, 不加前綴, 續行不縮排
+- 完全沒作答的題目 (沒選任何選項, 也沒補充或回答) 整題不列, 連題目行都不出現, 後面題目的字母不變動
+- 全部題目都沒作答時, 回覆只剩第一行
 
 ## 測試
 

@@ -1,7 +1,8 @@
 // state: 作答狀態 (唯一真相), 畫面只是它的投影
 // 對外:
-//   DF.state.letter(j)           -> 選項字母, 畫面上選項前顯示的, 例 letter(1) = "b"
-//   DF.state.code(i, j)          -> 選項代號, 題號 + 字母, 回覆與未選提示用, 例 code(0, 1) = "1b"
+//   DF.state.questionLetter(i)   -> 題目字母 (大寫 A-Z, 最多 26 題), 畫面題號與回覆用, 例 questionLetter(1) = "B"
+//   DF.state.optionNumber(j)     -> 選項編號 (從 1 開始的數字), 畫面上選項前顯示的, 例 optionNumber(0) = 1
+//   DF.state.code(i, j)          -> 選項代號, 題目字母 + 選項編號, 未選提示用, 例 code(0, 2) = "A3"
 //   DF.state.create(data, saved) -> store. saved 是先前存下的 answers (可為 null), 形狀不對的題目就不還原
 // store:
 //   answers()            -> 目前作答的複本 [{ sel, mv, note }]
@@ -9,7 +10,7 @@
 //   toggleMulti(i, j, v) multi: v 是 'yes' | 'no', 點已選中的就取消
 //   setNote(i, text)     補充欄 / text 題的文字
 //   isAnswered(i), progress() -> { done, total }
-//   unanswered()         -> [{ label, q, o }] single 未選列題號 (o = null), multi 每個未選選項列代號, text 不列
+//   unanswered()         -> [{ label, q, o }] single 未選列題目字母 (o = null), multi 每個未選選項列代號, text 不列
 //   subscribe(fn)        每次作答改變呼叫 fn(i), i 是改變的題目序號
 // 純邏輯, 不碰 DOM
 (function () {
@@ -18,8 +19,9 @@
 
   var MV = ['', 'yes', 'no'];
 
-  function letter(j) { return String.fromCharCode(97 + j); }
-  function code(i, j) { return (i + 1) + letter(j); }
+  function questionLetter(i) { return String.fromCharCode(65 + i); }
+  function optionNumber(j) { return j + 1; }
+  function code(i, j) { return questionLetter(i) + optionNumber(j); }
 
   // answers[i] = { sel: 選項序號 | null (single), mv: ['yes'|'no'|'' ...] (multi), note: '' }
   function emptyAnswers(data) {
@@ -88,7 +90,7 @@
       unanswered: function () {
         var refs = [];
         data.questions.forEach(function (q, i) {
-          if (q.type === 'single' && answers[i].sel === null) refs.push({ label: String(i + 1), q: i, o: null });
+          if (q.type === 'single' && answers[i].sel === null) refs.push({ label: questionLetter(i), q: i, o: null });
           if (q.type === 'multi') answers[i].mv.forEach(function (v, j) {
             if (!v) refs.push({ label: code(i, j), q: i, o: j });
           });
@@ -99,5 +101,5 @@
     };
   }
 
-  DF.state = { letter: letter, code: code, create: create };
+  DF.state = { questionLetter: questionLetter, optionNumber: optionNumber, code: code, create: create };
 })();

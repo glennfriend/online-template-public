@@ -33,7 +33,7 @@
     data.questions.forEach(function (q, i) {
       var li = el('li');
       var b = el('button', { type: 'button', 'data-q': i });
-      b.appendChild(el('span', { 'class': 'tnum' }, String(i + 1)));
+      b.appendChild(el('span', { 'class': 'tnum' }, DF.state.questionLetter(i)));
       b.appendChild(el('span', { 'class': 'ttext' }, q.title));
       li.appendChild(b);
       toc.appendChild(li);
@@ -45,7 +45,7 @@
       progress.textContent = '已回答 ' + p.done + ' / ' + p.total + ' 題';
     }
 
-    // 未選提示: "第 1c, 2 個選項未選擇", 每個編號是一顆可點的按鈕
+    // 未選提示: "第 A3, B 個選項未選擇", 每個編號是一顆可點的按鈕
     function renderWarn(refs) {
       warn.textContent = '';
       warn.hidden = !refs.length;

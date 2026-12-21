@@ -6,7 +6,7 @@
   var DF = window.DF = window.DF || {};
 
   var TYPES = ['single', 'multi', 'text'];
-  var MAX_OPTIONS = 26; // 選項代號用 a-z
+  var MAX_QUESTIONS = 26; // 題目字母用 A-Z
 
   function isStr(v) { return typeof v === 'string' && v.trim() !== ''; }
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -40,6 +40,8 @@
       return { data: null, errors: errs };
     }
 
+    if (d.questions.length > MAX_QUESTIONS) errs.push('questions 最多 ' + MAX_QUESTIONS + ' 題 (題目字母用 A-Z), 收到 ' + d.questions.length + ' 題');
+
     var ids = {};
     d.questions.forEach(function (q, i) {
       var w = 'questions[' + (i + 1) + ']';
@@ -56,7 +58,6 @@
       optArr(q, 'images', w);
       if (q.type === 'text' && q.options.length) errs.push(w + ': type=text 不可有 options');
       if ((q.type === 'single' || q.type === 'multi') && !q.options.length) errs.push(w + ': type=' + q.type + ' 至少要有 1 個 option');
-      if (q.options.length > MAX_OPTIONS) errs.push(w + ': options 最多 ' + MAX_OPTIONS + ' 個 (代號用 a-z)');
 
       var vals = {};
       q.options.forEach(function (o, j) {
